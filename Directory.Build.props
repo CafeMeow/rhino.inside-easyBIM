@@ -1,0 +1,32 @@
+<Project>
+
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- 按 Rhino 版本分目录，避免 Rhino 7/8 的 resolver 程序集（RhinoInside.dll / Rhino.Inside.dll）互相覆盖。 -->
+    <OutputPath>$(RepoRoot)bin\$(Configuration)\R$(RhinoVersion)\</OutputPath>
+
+    <!-- Rhino 版本矩阵：默认 Rhino 8，传 -p:RhinoVersion=7 可切到 Rhino 7 单腿。 -->
+    <RhinoVersion Condition="'$(RhinoVersion)' == ''">8</RhinoVersion>
+
+    <!-- EasyBIM 安装目录（含 EBAPI.dll）。未指定时按官方示例的默认安装位置探测。 -->
+    <EasyBimHome Condition="'$(EasyBimHome)' == ''">$(USERPROFILE)\AppData\Local\CSWADI EasyBIM</EasyBimHome>
+
+    <!--
+      EasyBIM 引用模式：
+        Reference = 引用真实 EBAPI.dll / Fluent.dll，必须在 Windows + 已安装 EasyBIM 的环境使用；
+        Stub      = 引用 build\EasyBim.Api.Stub 的编译占位程序集（AssemblyName=EBAPI），仅用于 Linux/CI 编译校验，禁止部署。
+      默认：探测到 $(EasyBimHome)\EBAPI.dll 时用真实引用，否则退回 Stub。
+    -->
+    <EasyBimApiMode Condition="'$(EasyBimApiMode)' == '' and Exists('$(EasyBimHome)\EBAPI.dll')">Reference</EasyBimApiMode>
+    <EasyBimApiMode Condition="'$(EasyBimApiMode)' == ''">Stub</EasyBimApiMode>
+  </PropertyGroup>
+
+</Project>

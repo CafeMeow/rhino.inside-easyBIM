@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.RhinoPlugin</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.RhinoPlugin</RootNamespace>
+    <OutputType>Library</OutputType>
+    <!-- Rhino 插件包实际是扩展名为 .rhp 的托管程序集。 -->
+    <TargetExt>.rhp</TargetExt>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\RhinoApi.targets" />
+
+</Project>

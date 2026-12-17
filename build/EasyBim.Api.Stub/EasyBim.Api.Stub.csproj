@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    编译占位程序集：仅复刻 M0 用到的 EasyBIM API 签名，供 Linux/CI 做编译校验。
+    真实构建必须使用已安装 EasyBIM 的 EBAPI.dll；本程序集禁止部署。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EBAPI</AssemblyName>
+    <RootNamespace>EBAPI</RootNamespace>
+    <OutputType>Library</OutputType>
+    <OutputPath>$(RepoRoot)bin\$(Configuration)\R$(RhinoVersion)\stub\</OutputPath>
+    <DefineConstants>$(DefineConstants);EASYBIM_API_STUB</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,105 @@
+using System;
+using System.IO;
+using System.Reflection;
+using EBAPI.Core;
+using EBAPI.Enums;
+using EasyBim.RhinoInside.Core;
+using Fluent;
+
+namespace EasyBim.RhinoInside.Addin
+{
+    /// <summary>
+    /// EasyBIM 插件入口。PluginsConfig 中 EntryClass = EasyBim.RhinoInside.Addin.EasyBimPlugin。
+    /// 命名空间必须与程序集名一致。
+    /// </summary>
+    public sealed class EasyBimPlugin : IExternalApplication
+    {
+        const string TabName = "Rhino.Inside";
+        const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
+        const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
+        const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
+
+        public Result OnStartup(ExternalCommandData commandData)
+        {
+            try
+            {
+                var ribbon = commandData.UI.Ribbon;
+
+                var tab = new RibbonTabItem { Header = TabName };
+                ribbon.AddTab(tab);
+
+                var group = new RibbonGroupBox { Header = "M0 验证" };
+                ribbon.AddButton(
+                    group,
+                    "Brep 转 Mesh",
+                    M0CommandName,
+                    IconUri,
+                    TextAlignType.Bottom,
+                    "启动 Rhino.Inside 并执行一次 Brep→Mesh 验证");
+                ribbon.AddGroup(tab.Header.ToString(), group, true);
+
+                EasyBimLog.Write("Addin", "OnStartup 完成：已注册 Ribbon 选项卡。");
+                return Result.Succeeded;
+            }
+            catch (Exception exception)
+            {
+                EasyBimLog.WriteException("Addin.OnStartup", exception);
+                return Result.Failed;
+            }
+        }
+
+        public Result OnProLoad(ExternalCommandData commandData)
+        {
+            try
+            {
+                LoadCommandAssembly(commandData);
+                return Result.Succeeded;
+            }
+            catch (Exception exception)
+            {
+                EasyBimLog.WriteException("Addin.OnProLoad", exception);
+                return Result.Failed;
+            }
+        }
+
+        public Result OnProClosed(ExternalCommandData commandData)
+        {
+            return Result.Succeeded;
+        }
+
+        public Result OnShutdown(ExternalCommandData commandData)
+        {
+            try
+            {
+                RhinoHost.Stop();
+            }
+            catch (Exception exception)
+            {
+                EasyBimLog.WriteException("Addin.OnShutdown", exception);
+            }
+
+            return Result.Succeeded;
+        }
+
+        static void LoadCommandAssembly(ExternalCommandData commandData)
+        {
+            var path = Path.Combine(
+                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty,
+                CommandAssemblyFileName);
+
+            if (!File.Exists(path) && commandData != null && commandData.AppInfo != null)
+            {
+                path = Path.Combine(
+                    commandData.AppInfo.SoftPath,
+                    "Plugins",
+                    "RhinoInsideEasyBIM",
+                    CommandAssemblyFileName);
+            }
+
+            var loaded = APIAssemblyManager.LoadCommandAssembly(path);
+            EasyBimLog.Write(
+                "Addin",
+                "LoadCommandAssembly(" + path + ") => " + loaded);
+        }
+    }
+}

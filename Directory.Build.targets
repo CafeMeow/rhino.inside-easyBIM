@@ -1,0 +1,32 @@
+<Project>
+
+  <!-- net48 编译需要 .NET Framework 引用程序集；在 Linux/CI 上由 NuGet 提供。 -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="WarnEasyBimApiStub" BeforeTargets="Build"
+          Condition="'$(EasyBimApiMode)' == 'Stub' and ('$(MSBuildProjectName)' == 'EasyBim.RhinoInside.Addin' or '$(MSBuildProjectName)' == 'EasyBim.RhinoInside.Commands')">
+    <Warning Text="未找到 $(EasyBimHome)\EBAPI.dll，当前使用编译占位程序集（EBAPI stub）。产物不能部署到 EasyBIM；请在 Windows 上设置 EasyBimHome 后重新构建。" />
+  </Target>
+
+  <!--
+    RhinoCommon / Grasshopper / Eto 必须由 Rhino.Inside 在运行时从本机 Rhino 安装目录解析。
+    若 NuGet 把它们复制到输出目录，会造成 opennurbs / 程序集版本冲突，这里统一清理。
+  -->
+  <Target Name="RemoveRhinoRuntimeAssemblies" AfterTargets="Build"
+          Condition="'$(MSBuildProjectName)' != 'EasyBim.Api.Stub'">
+    <ItemGroup>
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)RhinoCommon.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)Rhino.UI.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)Grasshopper.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)GH_IO.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)Eto.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)Eto.Wpf.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)Eto.WinForms.dll" />
+      <RhinoRuntimeAssembliesToDelete Include="$(OutputPath)EBAPI.dll" />
+    </ItemGroup>
+    <Delete Files="@(RhinoRuntimeAssembliesToDelete)" TreatErrorsAsWarnings="true" />
+  </Target>
+
+</Project>
