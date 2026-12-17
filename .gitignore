@@ -1,18 +1,28 @@
-# Build and Release Folders
-bin-debug/
-bin-release/
-[Oo]bj/
+# Build output
 [Bb]in/
+[Oo]bj/
+*.user
+*.suo
+*.cache
 
-# Other files and folders
-.settings/
+# Visual Studio / Rider
+.vs/
+.idea/
+*.sln.docstates
 
-# Executables
-*.swf
-*.air
-*.ipa
-*.apk
+# NuGet
+*.nupkg
+packages/
+.nuget/
 
-# Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
-# should NOT be excluded as they contain compiler settings and other important
-# information for Eclipse / Flash Builder.
+# Test / coverage
+TestResults/
+*.coverage
+*.coveragexml
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local runtime logs
+logs/

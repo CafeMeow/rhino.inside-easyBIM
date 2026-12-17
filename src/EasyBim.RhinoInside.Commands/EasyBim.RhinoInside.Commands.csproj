@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.Commands</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.Commands</RootNamespace>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+
+    <!-- 无 EasyBIM 环境时使用编译占位程序集；Stub 输出在 bin\...\stub，且不复制到插件目录。 -->
+    <ProjectReference Include="..\..\build\EasyBim.Api.Stub\EasyBim.Api.Stub.csproj"
+                      Condition="'$(EasyBimApiMode)' == 'Stub'">
+      <Private>false</Private>
+    </ProjectReference>
+
+    <Reference Include="EBAPI" Condition="'$(EasyBimApiMode)' == 'Reference'">
+      <HintPath>$(EasyBimHome)\EBAPI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Fluent" Condition="'$(EasyBimApiMode)' == 'Reference'">
+      <HintPath>$(EasyBimHome)\Fluent.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+</Project>
