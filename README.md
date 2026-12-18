@@ -2,7 +2,7 @@
 
 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
 
-当前阶段：**M0 技术验证（仅完成代码与 Linux 编译校验，Windows 运行时未验证）**。
+当前阶段：**M0 已在真实 EasyBIM 宿主内验证通过（2026-12-18，EasyBIM 2025-3.73 + Rhino 8.37，正式 Ribbon 入口完成 Brep→Mesh：6 Mesh / 24 顶点 / 6 面，RhinoCore 冷启动约 13.5 s 且二次点击复用同一会话）**。验证证据、Visual Studio 调试启动方式与真机踩坑记录见 [M0 手动验证](docs/M0-手动验证.md)（第 4.1、8、9 节）。真实退出时的 RhinoCore 释放、独立 Rhino `/netfx`、多专业与 EasyBIM 2025-3.82 回归仍为遗留项。
 
 ## M0 目标
 
@@ -31,7 +31,7 @@ config/
 scripts/
   build.ps1 / deploy.ps1            Windows 构建与部署
 docs/
-  M0-手动验证.md                     Windows 手动验证步骤、判定标准、排障
+  M0-手动验证.md                     Windows 验证结论、判定标准、调试启动方式、排障与真机踩坑记录
 ```
 
 ## 构建
