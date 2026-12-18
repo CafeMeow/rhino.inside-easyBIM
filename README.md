@@ -32,6 +32,9 @@ scripts/
   build.ps1 / deploy.ps1            Windows 构建与部署
 docs/
   M0-手动验证.md                     Windows 验证结论、判定标准、调试启动方式、排障与真机踩坑记录
+  api-inventory.md                  M0.5 EasyBIM API 能力清单（EBC/PLT 条目、公开面普查、文档缺口）
+  api-integration-matrix.md          M0.5 对接矩阵（方向/承载层/适配器/降级/里程碑/用例 + 待对齐项）
+  api-surface.csv                   3272 个 public 类型的逐条分诊结论（机读）
 ```
 
 ## 构建
@@ -62,6 +65,8 @@ $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
 
 - EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
 - 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
+
+EasyBIM API 的能力边界、优先级与对接方式见 M0.5 交付物：[API 能力清单](docs/api-inventory.md) 与 [对接矩阵](docs/api-integration-matrix.md)。
 
 ## 许可与参考
 
