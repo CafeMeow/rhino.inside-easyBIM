@@ -36,6 +36,7 @@ $files = @(
     "EasyBim.RhinoInside.Addin.dll",
     "EasyBim.RhinoInside.Commands.dll",
     "EasyBim.RhinoInside.Core.dll",
+    "EasyBim.RhinoInside.Viewport.dll",
     "EasyBim.RhinoInside.RhinoPlugin.rhp",
     $resolverAssembly
 )

@@ -17,6 +17,7 @@ namespace EasyBim.RhinoInside.Addin
         const string TabName = "Rhino.Inside";
         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
+        const string ViewportCommandName = "EasyBim.RhinoInside.Commands.ShowRhinoViewportCommand";
         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
 
         public Result OnStartup(ExternalCommandData commandData)
@@ -37,6 +38,16 @@ namespace EasyBim.RhinoInside.Addin
                     TextAlignType.Bottom,
                     "启动 Rhino.Inside 并执行一次 Brep→Mesh 验证");
                 ribbon.AddGroup(tab.Header.ToString(), group, true);
+
+                var viewportGroup = new RibbonGroupBox { Header = "视口" };
+                ribbon.AddButton(
+                    viewportGroup,
+                    "Rhino 视口面板",
+                    ViewportCommandName,
+                    IconUri,
+                    TextAlignType.Bottom,
+                    "打开 Rhino 视口工具窗（spike，可后续改为停靠面板）");
+                ribbon.AddGroup(tab.Header.ToString(), viewportGroup, true);
 
                 EasyBimLog.Write("Addin", "OnStartup 完成：已注册 Ribbon 选项卡。");
                 return Result.Succeeded;

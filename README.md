@@ -21,6 +21,7 @@ new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
 src/
   EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志
   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
+  EasyBim.RhinoInside.Viewport/    WPF Rhino 视口面板（HwndHost + RhinoView.Handle，spike）
   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
 build/
@@ -32,6 +33,7 @@ scripts/
   build.ps1 / deploy.ps1            Windows 构建与部署
 docs/
   M0-手动验证.md                     Windows 验证结论、判定标准、调试启动方式、排障与真机踩坑记录
+  视口面板-spike.md                 Rhino 视口嵌入调研、代码结构、Windows 验证步骤与风险
 ```
 
 ## 构建
@@ -61,6 +63,7 @@ $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
 见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
 
 - EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
+- EasyBIM：`Rhino.Inside` 选项卡 → `Rhino 视口面板`（视口 spike，见 [视口面板 spike](docs/视口面板-spike.md)）。
 - 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
 
 ## 许可与参考

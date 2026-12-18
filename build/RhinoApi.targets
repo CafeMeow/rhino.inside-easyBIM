@@ -6,12 +6,14 @@
   -->
   <PropertyGroup Condition="'$(RhinoVersion)' == '7'">
     <RhinoCommonVersion>7.0.20314.3001</RhinoCommonVersion>
+    <RhinoWindowsVersion>7.0.20314.3001</RhinoWindowsVersion>
     <RhinoInsideVersion>7.0.0</RhinoInsideVersion>
     <DefineConstants>$(DefineConstants);RHINO_7</DefineConstants>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RhinoVersion)' != '7'">
     <RhinoCommonVersion>8.0.23304.9001</RhinoCommonVersion>
+    <RhinoWindowsVersion>8.0.23304.9001</RhinoWindowsVersion>
     <RhinoInsideVersion>8.0.7-beta</RhinoInsideVersion>
     <DefineConstants>$(DefineConstants);RHINO_7;RHINO_8</DefineConstants>
   </PropertyGroup>
