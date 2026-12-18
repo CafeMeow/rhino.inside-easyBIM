@@ -8,7 +8,7 @@
 
 | 方案 | 可用性 | 交互 | 结论 |
 | --- | --- | --- | --- |
-| `RhinoViewHost` | **RhinoWindows 8.36 net48 中不存在**（元数据扫描无该类型） | — | 排除 |
+| `RhinoViewHost` | **RhinoWindows 8.36 与 8.0.23304（本项目编译版本）net48 中均不存在**（元数据扫描无该类型） | — | 排除 |
 | `WindowsFormsHost` + `RhinoWindows.Forms.Controls.ViewportControl` | 存在（`System.Windows.Forms.Control`，`Viewport` 属性） | 仅预览，无完整导航/右键菜单 | 排除 |
 | `Rhino.UI.Controls.ViewportControl`（Eto） | 存在，`Eto.Forms.Control`，仅 `Viewport` 属性 | 官方论坛明确为 view-only，缺少完整导航 | 排除 |
 | **`RhinoView.Handle` + WPF `HwndHost` + Win32 `SetParent`** | RhinoCommon 稳定暴露 `RhinoView.Handle`（since 5.0） | **完整**：左键旋转、右键平移、滚轮缩放、选择/右键菜单 | **采用** |
