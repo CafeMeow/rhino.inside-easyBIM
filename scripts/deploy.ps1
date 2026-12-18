@@ -7,6 +7,8 @@
     [ValidateSet("7", "8")]
     [string]$RhinoVersion = "8",
 
+    [switch]$IncludePdb,
+
     [switch]$Apply
 )
 
@@ -60,6 +62,22 @@ if ($missing.Count -gt 0) {
     throw "构建输出不完整，请先运行 scripts\build.ps1。"
 }
 
+$pdbFiles = @()
+if ($IncludePdb) {
+    Write-Host ""
+    Write-Host "调试符号 (-IncludePdb):"
+    foreach ($file in $files) {
+        $pdb = [System.IO.Path]::ChangeExtension($file, ".pdb")
+        if (Test-Path (Join-Path $source $pdb)) {
+            $pdbFiles += $pdb
+            Write-Host "  [就绪] $pdb"
+        }
+        else {
+            Write-Host "  [缺失] $pdb（不影响部署）"
+        }
+    }
+}
+
 if (-not $Apply) {
     Write-Host ""
     Write-Host "演练模式：未写入任何文件。加 -Apply 执行部署。"
@@ -69,6 +87,9 @@ if (-not $Apply) {
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 foreach ($file in $files) {
     Copy-Item (Join-Path $source $file) (Join-Path $target $file) -Force
+}
+foreach ($pdb in $pdbFiles) {
+    Copy-Item (Join-Path $source $pdb) (Join-Path $target $pdb) -Force
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $configTarget) | Out-Null

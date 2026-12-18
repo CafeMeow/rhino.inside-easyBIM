@@ -19,6 +19,11 @@
       <HintPath>$(EasyBimHome)\EBAPI.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <!-- 真实 EBAPI 的 IExternalApplication 返回 GuiDB.Result，TextAlignType 也在 GuiDB 命名空间。 -->
+    <Reference Include="GuiDB" Condition="'$(EasyBimApiMode)' == 'Reference'">
+      <HintPath>$(EasyBimHome)\GuiDB.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="Fluent" Condition="'$(EasyBimApiMode)' == 'Reference'">
       <HintPath>$(EasyBimHome)\Fluent.dll</HintPath>
       <Private>False</Private>
