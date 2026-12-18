@@ -46,3 +46,9 @@ if (-not (Test-Path (Join-Path $output "EBAPI.dll"))) {
 }
 
 Write-Host "如果构建日志出现 EBAPI stub 警告，请检查 EasyBimHome 是否指向包含 EBAPI.dll 的 EasyBIM 安装目录。"
+Write-Host ""
+$harness = Join-Path $output "EasyBim.RhinoInside.GhHarness.exe"
+$sample = Join-Path $root "samples\gh\minimal-box.ghx"
+Write-Host "GH Player 自检（无 EasyBIM 宿主）："
+Write-Host "  `"$harness`" --make-sample `"$sample`""
+Write-Host "  `"$harness`" `"$sample`" --iterations 20"

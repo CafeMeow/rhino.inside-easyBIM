@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using EBAPI.Core;
@@ -23,7 +22,7 @@ namespace EasyBim.RhinoInside.Commands
             {
                 Mouse.OverrideCursor = Cursors.Wait;
 
-                var start = RhinoHost.Start(GetHostWindowHandle());
+                var start = RhinoHost.Start(HostWindow.GetHandle());
                 if (!start.Success)
                 {
                     MessageBox.Show(
@@ -77,28 +76,6 @@ namespace EasyBim.RhinoInside.Commands
 
             report += Environment.NewLine + Environment.NewLine + "日志目录：" + EasyBimLog.DirectoryPath;
             return report;
-        }
-
-        static IntPtr GetHostWindowHandle()
-        {
-            try
-            {
-                var mainWindow = Application.Current == null ? null : Application.Current.MainWindow;
-                if (mainWindow != null)
-                {
-                    var helper = new System.Windows.Interop.WindowInteropHelper(mainWindow);
-                    if (helper.Handle != IntPtr.Zero)
-                        return helper.Handle;
-                }
-
-                var process = Process.GetCurrentProcess();
-                return process.MainWindowHandle;
-            }
-            catch (Exception exception)
-            {
-                EasyBimLog.WriteException("M0BrepToMeshCommand.GetHostWindowHandle", exception);
-                return IntPtr.Zero;
-            }
         }
     }
 }

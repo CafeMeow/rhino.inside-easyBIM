@@ -2,7 +2,12 @@
 
 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
 
-当前阶段：**M0 技术验证（仅完成代码与 Linux 编译校验，Windows 运行时未验证）**。
+当前阶段：**GH Player 可行性验证（代码与 Linux 编译校验完成，Windows 运行时未验证）**。
+
+已完成：
+
+- **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
+- **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
 
 ## M0 目标
 
@@ -15,23 +20,34 @@ new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
 
 随后创建一个 Box Brep 并转换为 Mesh，校验 Brep 有效性、Mesh 顶点/面数与包围盒。
 
+## GH Player 目标
+
+在 EasyBIM 插件进程内加载 Rhino 自带的 Grasshopper（`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，不复制），用 `GH_DocumentIO` 读取 `.ghx`，构造 headless `GH_Document`，设置输入参数、`NewSolution` 求解，读取输出参数并转换为 Rhino 几何，最后按需 Bake 到当前文档。该阶段不依赖 easybim-api。
+
 ## 目录结构
 
 ```text
 src/
-  EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志
+  EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志、宿主窗口
+  EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、示例生成
   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
+tools/
+  EasyBim.RhinoInside.GhHarness/    无 EasyBIM 宿主的 net48 控制台验证 harness
 build/
   RhinoApi.targets                  Rhino 7/8 API 版本矩阵
+  GrasshopperSdk.targets            Grasshopper 7/8 编译引用（不复制到输出）
   EasyBim.Api.Stub/                 无 EasyBIM 环境的编译占位程序集（禁止部署）
 config/
   RhinoInsideEasyBIM.config        EasyBIM 插件注册模板
 scripts/
   build.ps1 / deploy.ps1            Windows 构建与部署
+samples/
+  gh/generate-sample.ps1            生成最小示例 .ghx（Number Slider → Construct Box）
 docs/
-  M0-手动验证.md                     Windows 手动验证步骤、判定标准、排障
+  M0-手动验证.md                     M0 的 Windows 手动验证步骤、判定标准、排障
+  GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
 ```
 
 ## 构建
@@ -58,10 +74,26 @@ $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
 
 ## 验证
 
-见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
+M0：见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
 
 - EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
 - 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
+
+GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。关键入口：
+
+- EasyBIM：`Rhino.Inside` 选项卡 → `运行 GH 定义`（选择 `.ghx`，报告输出并 Bake 到当前文档）。
+- 无宿主 harness（不启动 EasyBIM）：
+
+```powershell
+# 1) 生成示例定义（必须由 GH 自身序列化，Windows）
+.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --make-sample .\samples\gh\minimal-box.ghx
+# 2) 重复 20 次验证加载、求解、输出
+.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 20
+```
+
+- 独立 Rhino 8：`EasyBimRunGhDefinition`（输入 `.ghx` 路径）。
+
+GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
 
 ## 许可与参考
 

@@ -13,6 +13,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Addin",
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.RhinoPlugin", "src\EasyBim.RhinoInside.RhinoPlugin\EasyBim.RhinoInside.RhinoPlugin.csproj", "{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grasshopper", "src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj", "{292B4CAC-EF29-435D-956E-E368C494054A}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.GhHarness", "tools\EasyBim.RhinoInside.GhHarness\EasyBim.RhinoInside.GhHarness.csproj", "{FBD9198D-8692-4121-8779-6ECC9A11A776}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -39,6 +43,14 @@ Global
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Debug|x64.Build.0 = Debug|x64
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.ActiveCfg = Release|x64
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.Build.0 = Release|x64
+		{292B4CAC-EF29-435D-956E-E368C494054A}.Debug|x64.ActiveCfg = Debug|x64
+		{292B4CAC-EF29-435D-956E-E368C494054A}.Debug|x64.Build.0 = Debug|x64
+		{292B4CAC-EF29-435D-956E-E368C494054A}.Release|x64.ActiveCfg = Release|x64
+		{292B4CAC-EF29-435D-956E-E368C494054A}.Release|x64.Build.0 = Release|x64
+		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Debug|x64.ActiveCfg = Debug|x64
+		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Debug|x64.Build.0 = Debug|x64
+		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.ActiveCfg = Release|x64
+		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

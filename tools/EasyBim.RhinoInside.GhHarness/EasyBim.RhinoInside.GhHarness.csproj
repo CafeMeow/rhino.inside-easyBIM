@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.GhHarness</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.GhHarness</RootNamespace>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\RhinoApi.targets" />
+
+</Project>
