@@ -1,0 +1,1825 @@
+From 9e319ecdc1bf5645a7afa55e5eefc47c3e4e34a9 Mon Sep 17 00:00:00 2001
+From: traeagent <traeagent@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 18:20:05 +0800
+Subject: [PATCH] feat: add RIR-style EasyBIM context components
+
+---
+ README.md                                     |  10 +-
+ docs/GH-EasyBIM-Components.md                 | 152 ++++++++-
+ .../EasyBimContextInfo.cs                     | 165 +++++++++
+ .../IEasyBimGateway.cs                        |  34 ++
+ .../Components/EasyBimCategoriesComponent.cs  |  85 +++++
+ .../Components/EasyBimGridsComponent.cs       | 119 +++++++
+ .../Components/EasyBimLevelsComponent.cs      |  85 +++++
+ .../EasyBimSelectionSetComponent.cs           | 142 ++++++++
+ .../Components/EasyBimTypesComponent.cs       | 113 +++++++
+ .../Components/EasyBimViewsComponent.cs       |  96 ++++++
+ .../EasyBimGhAssemblyInfo.cs                  |   2 +-
+ .../EbapiEasyBimGateway.cs                    |  48 +++
+ .../StubEasyBimGateway.cs                     | 206 ++++++++++++
+ .../ContextSmoke.cs                           | 315 ++++++++++++++++++
+ .../EasyBim.RhinoInside.GhHarness/Program.cs  |  10 +-
+ 15 files changed, 1566 insertions(+), 16 deletions(-)
+ create mode 100644 src/EasyBim.RhinoInside.Contracts/EasyBimContextInfo.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimCategoriesComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimGridsComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimLevelsComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSelectionSetComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTypesComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimViewsComponent.cs
+ create mode 100644 tools/EasyBim.RhinoInside.GhHarness/ContextSmoke.cs
+
+diff --git a/README.md b/README.md
+index 0a291b1..690a028 100644
+--- a/README.md
++++ b/README.md
+@@ -2,14 +2,15 @@
+ 
+ 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
+ 
+-当前阶段：**GH EasyBIM 组件（第一批只读 + 第二批写回）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
++当前阶段：**GH EasyBIM 组件（三批共 20 个）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
+ 
+ 已完成：
+ 
+ - **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
+ - **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
+ - **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
+-- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚；Stub 内存网关提供 `--write-smoke` 验证。
++- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚。
++- **GH EasyBIM 组件（第三批 RIR 上下文）**：6 个上下文组件（Views / Levels / Grids / Categories / Types / Selection Set），补齐 RIR 风格的视图、标高、轴网、类别、类型与选择集入口。
+ 
+ ## M0 目标
+ 
+@@ -34,7 +35,7 @@ src/
+   EasyBim.RhinoInside.Contracts/    GH 组件与宿主之间的不可变 DTO、IEasyBimGateway、错误码
+   EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub 内存网关 + EbapiEasyBimGateway 骨架）
+   EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
+-  EasyBim.RhinoInside.Grasshopper.EasyBim/  14 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回）
++  EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回 + 6 上下文）
+   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
+   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
+   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
+@@ -106,7 +107,8 @@ GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关
+ - 在 GH 中搜索 `EasyBIM` 分类，使用 `EasyBIM Document` / `EasyBIM Query Elements` / `EasyBIM Selection` 取数；
+ - 典型连线：`Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；
+ - 写回连线：`EasyBIM Transaction → Add / Set Parameter / Delete / Transform`；事务组件实验性，不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
+-- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke`；
++- 上下文连线：`EasyBIM Document → Views / Levels / Grids / Categories`，`Categories → Types`，`Query Elements / Selection → Selection Set`；
++- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke` / `--context-smoke`；
+ - 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
+ 
+ GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
+diff --git a/docs/GH-EasyBIM-Components.md b/docs/GH-EasyBIM-Components.md
+index da67c0a..7576945 100644
+--- a/docs/GH-EasyBIM-Components.md
++++ b/docs/GH-EasyBIM-Components.md
+@@ -1,7 +1,7 @@
+-# GH EasyBIM 组件（第一批只读 + 第二批写回）
++# GH EasyBIM 组件（第一批只读 + 第二批写回 + 第三批 RIR 上下文）
+ 
+-> 分支：`feat/gh-easybim-components`（第一批，只读）与 `feat/gh-write-components`（第二批，写回）。
+-> 范围：14 个 Grasshopper 组件（8 个只读 + 6 个写回）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
++> 分支：`feat/gh-easybim-components`（第一批，只读）、`feat/gh-write-components`（第二批，写回）、`feat/gh-rir-batch3`（第三批，RIR 风格上下文）。
++> 范围：20 个 Grasshopper 组件（8 只读 + 6 写回 + 6 上下文）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
+ > 不包含：`easybim2rhino` 代码复制；`easybim-api` 实现代码改动；真实网关仍需 Windows 真机按 `[待确认]` 项落地。
+ 
+ ## 1. 签名来源与边界
+@@ -37,6 +37,12 @@
+ | EasyBIM Set Parameter | `EBC.DOC.ELEMENT_PROPS`（setter `[待确认]`） |
+ | EasyBIM Delete Element | `EBC.DOC.ELEMENT_REMOVE` |
+ | EasyBIM Transform Element | `EBC.DOC.ELEMENT_TRANSFORM2D` / `ELEMENT_TRANSFORM3D` |
++| EasyBIM Views | `EBC.DOC.VIEW_LIST` / `VIEW_LOOKUP` |
++| EasyBIM Levels | `[待确认]`（无独立 Level 条目） |
++| EasyBIM Grids | `[待确认]`（无独立轴网条目） |
++| EasyBIM Categories | `EBC.DOC.ELEMENT_TYPES`（归并） |
++| EasyBIM Types | `EBC.DOC.ELEMENT_TYPES` |
++| EasyBIM Selection Set | `EBC.UI.SELECTION`（Remove 需模拟） |
+ 
+ ## 2. 分层
+ 
+@@ -53,7 +59,7 @@ src/
+ - GH 组件只引用 `EasyBim.RhinoInside.Contracts` 的 `IEasyBimGateway` 与 DTO，**不引用 EBAPI / GuiDB / EB3D 类型**；
+ - `EasyBim.RhinoInside.Interop` 是未来唯一允许 `using EBAPI / GuiDB / EB3D` 的位置；
+ - 当前 `EbapiEasyBimGateway` 只是骨架，所有取数/写数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
+-- `StubEasyBimGateway` 维护进程内构件表，支持创建/改参数/删除/变换/按 UniqueId 查找与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
++- `StubEasyBimGateway` 维护进程内构件表、视图/标高/轴网/类别/类型固定数据，支持创建/改参数/删除/变换/按 UniqueId 查找、选择集写入与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
+ - `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → 未启用的 Stub（组件报可操作错误）。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关或启用的 Stub。
+ 
+ ## 3. 组件清单（第一批：只读）
+@@ -224,7 +230,9 @@ done
+ ## 9. 已知限制与阻塞项
+ 
+ - **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注；第一、二批的 Windows 功能验收都被第 8 节第 1 项（当前 Document 获取）阻塞；
+-- **第一批只读、第二批写回**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
++- **第一批只读、第二批写回、第三批上下文**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
++- **上下文数据源未确认**：Views 依赖 View 字段；Levels/Grids 在公开能力清单中没有独立枚举条目；Categories 为归并结果，均需按第 11.6 节真机核对；
++- **Selection Set Remove 为模拟**：公开 API 只有 Clear/Add，Remove 需读取当前选择后重建，存在闪烁/回环风险；
+ - **事务组件实验性**：GH 求解顺序不保证；不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
+ - **跨组件非原子**：自动事务以单个写组件为边界，多个写组件各自提交，不是整批原子操作；
+ - **圆弧有损**：曲线暂以离散折线表达，精度依赖 `[待确认]` 第 7 项；
+@@ -245,7 +253,7 @@ done
+ | 13 | EasyBIM Delete Element | `EB Delete` | Document(可选)、Transaction(可选)、Element | Success、Report | 同上 |
+ | 14 | EasyBIM Transform Element | `EB Move` | Document(可选)、Transaction(可选)、Element、Transform | Element(Goo)、Success、Report | 同上 |
+ 
+-组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。`.gha` 总计 14 个组件。
++组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。第三批完成后 `.gha` 总计 20 个组件。
+ 
+ 写组件的结构化失败约定：
+ 
+@@ -322,7 +330,7 @@ Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/
+ 
+ ### 10.4 Windows 验证步骤（写回）
+ 
+-1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 14 个组件全部出现。
++1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 20 个组件全部出现。
+ 2. **按 UniqueId 查找**：先用 `EasyBIM Query Elements` 拿一个真实 UniqueId，再用 `EasyBIM Element By UniqueId` 回查；不存在时确认红色 RuntimeError。
+ 3. **自动事务创建**：`EasyBIM Add Element` 不接 Transaction，Category/Type/Geometry/Parameters 填好；确认 Success 且 EasyBIM 项目中出现新构件。
+ 4. **外层事务创建**：`EasyBIM Transaction` → `EasyBIM Add Element` 的 Transaction 输入；右键 Commit 前确认 EasyBIM 项目**没有**新构件，Commit 后出现；Rollback 后不出现。
+@@ -352,11 +360,137 @@ Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/
+ ### 10.6 本批次构建与 Stub 测试结果
+ 
+ - 四腿 `Debug/Release × R8/R7` 构建 0 error；
+-- `.gha` 包含 14 个组件；
++- `.gha` 包含 20 个组件（第二批完成时为 14 个，第三批新增 6 个）；
+ - `--write-smoke` 的 Linux net8 驱动结果：**32/32 通过**，覆盖创建、查询、改参数、读回、变换、删除、失败路径、事务回滚、部分失败无残留、重复提交与已结束事务写入；
+ - 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
+ 
+-## 11. 参考出处
++## 11. 第三批：RIR 风格上下文组件
++
++### 11.1 组件清单
++
++| # | 组件名 | NickName | 输入 | 输出 | 数据来源 |
++| --- | --- | --- | --- | --- | --- |
++| 15 | EasyBIM Views | `EB Views` | Document(可选) | ViewNames、ViewIds、ActiveView、ViewType、Count | `EBC.DOC.VIEW_LIST` / `VIEW_LOOKUP` |
++| 16 | EasyBIM Levels | `EB Levels` | Document(可选) | LevelNames、Elevations、LevelIds、Count | `[待确认]` |
++| 17 | EasyBIM Grids | `EB Grids` | Document(可选) | GridNames、Curves、Count | `[待确认]` |
++| 18 | EasyBIM Categories | `EB Cats` | Document(可选) | CategoryNames、Disciplines、TypeCounts、Count | `EBC.DOC.ELEMENT_TYPES` 归并 |
++| 19 | EasyBIM Types | `EB Types` | Document(可选)、Category | TypeNames、TypeIds、Parameters、Count | `EBC.DOC.ELEMENT_TYPES` |
++| 20 | EasyBIM Selection Set | `EB Sel Set` | Document(可选)、Elements、Mode | Success、Count | `EBC.UI.SELECTION` |
++
++补充：
++
++- `EasyBIM Views` 的 `ViewType` 是与 `ViewNames` 平行的列表；`ActiveView` 是活动视图名。
++- `EasyBIM Types` 的 `Parameters` 每个类型一行，格式 `key=value; key=value`，与 `TypeNames` 平行。
++- `EasyBIM Selection Set` 的 `Mode` 为整数：0=Replace、1=Add、2=Remove；`Count` 是操作后的选择数量。
++
++约束：
++
++- 分类仍为 `EasyBIM`；`.gha` 总计 20 个组件。
++- 所有读取/写入经 `EasyBimGatewayAccess` → `GhUiThread` 调度到 Rhino UI 线程。
++- 无项目/API 不可用给可操作 RuntimeError；空列表给 Warning，不静默成功。
++
++### 11.2 RIR 风格连线
++
++```text
++EasyBIM Document ──Doc──┬──► EasyBIM Views
++                        ├──► EasyBIM Levels
++                        ├──► EasyBIM Grids
++                        └──► EasyBIM Categories ──Category──► EasyBIM Types
++                                                                    │ TypeNames / TypeIds / Parameters
++                                                                    └──► Panel / 后续写回
++
++EasyBIM Selection / Query Elements ──Elements──► EasyBIM Selection Set
++                                                   Mode = 0/1/2
++                                                   │ Success / Count
++                                                   └──► Panel
++```
++
++RIR 语义对照：
++
++| 组件 | RIR 对应 | 说明 |
++| --- | --- | --- |
++| EasyBIM Views | Revit Views | 视图名/Id/活动视图/类型 |
++| EasyBIM Levels | Revit Levels | 标高名/标高值/Id |
++| EasyBIM Grids | Revit Grids | 轴网名/轴线 |
++| EasyBIM Categories | Revit Categories | 类别/专业/类型数 |
++| EasyBIM Types | Revit Element Types | 类型名/Id/默认参数 |
++| EasyBIM Selection Set | Revit Selection | 写入 EasyBIM 选择集 |
++
++### 11.3 Selection Set 语义
++
++- `Mode=0` Replace：`ClearSelection()` 后逐个 `AddToSelection(...)`；Elements 为空表示清空选择。
++- `Mode=1` Add：逐个 `AddToSelection(...)`；重复项由宿主选择集去重。
++- `Mode=2` Remove：公开 API **没有** `RemoveFromSelection`；真实适配器需读取当前选择，`ClearSelection()` 后重新 Add 剩余项（`[待确认]` 防回环与闪烁）。
++- 选择集是 UI 状态，不是项目数据，因此**不需要 Transaction**。
++- 无效/不存在的 UniqueId 会被跳过，返回结构化结果与跳过数量说明；Stub 会体现在 Result.Message。
++- 组件输出 `Success` + 操作后的 `Count`；失败时 `Success=false` 并给红色 RuntimeError。
++
++### 11.4 Stub 数据与 `--context-smoke`
++
++Stub 固定数据：
++
++| 类型 | 内容 |
++| --- | --- |
++| 视图 | 1F 平面（活动）、三维视图、南立面 |
++| 标高 | 1F=0、2F=3600、3F=7200（mm） |
++| 轴网 | 1、2、A、B（XY 平面线段，单位 mm） |
++| 类别 | 墙体/门窗（建筑）、梁/柱（结构） |
++| 类型 | 6 个：基本墙、剪力墙、单开门、推拉窗、混凝土梁、混凝土柱 |
++
++Harness：
++
++```powershell
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --context-smoke
++```
++
++Linux 上用同一份 `ContextSmoke.cs` + Contracts/Interop 源码的 net8 驱动运行，结果 **31/31 通过**：
++
++- 视图数量/Id/活动视图/类型；
++- 标高数量/标高值/LevelId；
++- 轴网数量/名称/轴线有效性；
++- 类别数量/类型数合计/专业；
++- 类型总数/按类别筛选/TypeId/参数；
++- 选择集 Replace/Add/Remove/去重/清空/跳过不存在/非法模式结构化失败。
++
++### 11.5 Windows 验证步骤（上下文组件）
++
++1. `.gha` + 依赖 DLL 放入 Grasshopper `Libraries`，确认 20 个组件加载。
++2. `EasyBIM Views` 的 ViewNames/ViewIds 与 EasyBIM 视图列表一致；ActiveView 与当前活动页一致。
++3. `EasyBIM Levels` 的 Elevations 与 EasyBIM 标高一致（确认单位 mm）；LevelIds 稳定。
++4. `EasyBIM Grids` 的轴线与 EasyBIM 轴网重合；名称与编号一致。
++5. `EasyBIM Categories` 的 TypeCounts 与 `EasyBIM Types` 分类后数量一致。
++6. `EasyBIM Types` 按 Category 过滤后，TypeNames/TypeIds/Parameters 与 EasyBIM 类型属性一致。
++7. `EasyBIM Selection Set`：
++   - Replace 后 EasyBIM 选择集只剩目标构件；
++   - Add 后并集正确，重复项不增加；
++   - Remove 后目标构件从选择集移除，其余保留；
++   - Elements 为空 + Replace 清空选择。
++8. Remove 模拟过程中观察是否有闪烁/选择事件回环；记录 `[待确认]` 第 27 项。
++9. 在 Rhino UI 线程与工作线程两种入口各调用一次选择集写入，确认无跨线程异常。
++10. 关闭 EasyBIM 项目后重新求解，6 个组件必须给出可操作 RuntimeError，不能返回空列表冒充成功。
++
++### 11.6 `[待确认]` 清单（第三批新增）
++
++| # | 项 | 影响 | 探针/处理 |
++| --- | --- | --- | --- |
++| 22 | `View` 的 ViewType / 活动状态字段 | Views 的 ActiveView、ViewType | 反射 `GuiDB.View` 属性；确认 `GetViews(ViewFilter)` 的枚举值 |
++| 23 | 标高数据来源 | Levels | 确认 `GuiDB.Level` 是否存在，或从楼层视图 TopLevel/BotLevel 推导；单位 mm |
++| 24 | 轴网数据来源与几何编码 | Grids | 确认轴网类型、名称、轴线起终点；圆弧轴网是否支持 |
++| 25 | 类别归并规则 | Categories | 确认 `DbElementType` 类别字段，或按 ClassName/ClassCName 归并 |
++| 26 | `DbElementType` 的显示名/默认参数 | Types | 反射 UniqueId、名称、类别、默认参数集合 |
++| 27 | 选择集 Remove 模拟与防回环 | Selection Set | 读取当前选择 → Clear → 重新 Add；确认选择事件不会反向触发 GH |
++| 28 | 选择集写入的 UI 线程/重绘要求 | Selection Set | 从 UI 线程与工作线程各调用一次；确认是否需要 `Redraw` |
++| 29 | 标高/轴网单位 | Levels/Grids | 用已知 3600 mm 层高与 6000 mm 柱距对照 |
++| 30 | `ViewFilter` 枚举取值 | Views | 反射枚举；确认 All/2D/3D/活动视图过滤 |
++
++### 11.7 本批次构建与测试结果
++
++- 四腿 `Debug/Release × R8/R7` 构建 0 error；
++- `.gha` 包含 20 个组件；
++- `--context-smoke` 的 Linux net8 驱动结果：**31/31 通过**；
++- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
++
++## 12. 参考出处
+ 
+ - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
+ - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；
+diff --git a/src/EasyBim.RhinoInside.Contracts/EasyBimContextInfo.cs b/src/EasyBim.RhinoInside.Contracts/EasyBimContextInfo.cs
+new file mode 100644
+index 0000000..769337d
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Contracts/EasyBimContextInfo.cs
+@@ -0,0 +1,165 @@
++using System.Collections.Generic;
++using System.Collections.ObjectModel;
++
++namespace EasyBim.RhinoInside.Contracts
++{
++    /// <summary>
++    /// EasyBIM 视图（RIR 风格上下文）。
++    /// 公开签名只确认 GetViews(ViewFilter)、GetViewByUniqueId/Name；View 自身字段需真机核对。
++    /// </summary>
++    public sealed class EasyBimView
++    {
++        public EasyBimView(string viewId, string name, string viewType, bool isActive)
++        {
++            ViewId = viewId ?? string.Empty;
++            Name = name ?? string.Empty;
++            ViewType = viewType ?? string.Empty;
++            IsActive = isActive;
++        }
++
++        /// <summary>View.UniqueId（稳定键）。</summary>
++        public string ViewId { get; }
++
++        public string Name { get; }
++
++        /// <summary>视图类型显示名。[待确认] View 类型枚举/属性名。</summary>
++        public string ViewType { get; }
++
++        public bool IsActive { get; }
++
++        public override string ToString()
++        {
++            return Name + " [" + ViewId + "]" + (IsActive ? "（活动）" : string.Empty);
++        }
++    }
++
++    /// <summary>
++    /// 标高。公开能力清单没有独立的 Level 枚举条目，只有楼层视图的 TopLevel/BotLevel。
++    /// [待确认] 是否应通过 GuiDB.Level/楼层视图反推。
++    /// </summary>
++    public sealed class EasyBimLevel
++    {
++        public EasyBimLevel(string levelId, string name, double elevation)
++        {
++            LevelId = levelId ?? string.Empty;
++            Name = name ?? string.Empty;
++            Elevation = elevation;
++        }
++
++        public string LevelId { get; }
++
++        public string Name { get; }
++
++        /// <summary>标高（mm）。</summary>
++        public double Elevation { get; }
++    }
++
++    /// <summary>轴网。公开能力清单没有独立轴网枚举条目，[待确认] 数据来源。</summary>
++    public sealed class EasyBimGrid
++    {
++        public EasyBimGrid(string name, EasyBimCurveData curve)
++        {
++            Name = name ?? string.Empty;
++            Curve = curve;
++        }
++
++        public string Name { get; }
++
++        public EasyBimCurveData Curve { get; }
++    }
++
++    /// <summary>
++    /// 类别。公开资料没有“类别”独立实体，当前由图元类型/类名归并。
++    /// [待确认] ClassName/ClassCName 与类别的稳定映射。
++    /// </summary>
++    public sealed class EasyBimCategory
++    {
++        public EasyBimCategory(string name, string discipline, int typeCount)
++        {
++            Name = name ?? string.Empty;
++            Discipline = discipline ?? string.Empty;
++            TypeCount = typeCount;
++        }
++
++        public string Name { get; }
++
++        public string Discipline { get; }
++
++        public int TypeCount { get; }
++    }
++
++    /// <summary>图元类型（DbElementType）及其默认参数。</summary>
++    public sealed class EasyBimElementTypeInfo
++    {
++        public EasyBimElementTypeInfo(
++            string typeId,
++            string name,
++            string category,
++            IEnumerable<EasyBimParameter> parameters)
++        {
++            TypeId = typeId ?? string.Empty;
++            Name = name ?? string.Empty;
++            Category = category ?? string.Empty;
++
++            var list = new List<EasyBimParameter>();
++            if (parameters != null)
++            {
++                foreach (var parameter in parameters)
++                {
++                    if (parameter != null)
++                        list.Add(parameter);
++                }
++            }
++
++            Parameters = new ReadOnlyCollection<EasyBimParameter>(list);
++        }
++
++        public string TypeId { get; }
++
++        public string Name { get; }
++
++        public string Category { get; }
++
++        public IReadOnlyList<EasyBimParameter> Parameters { get; }
++    }
++
++    /// <summary>选择集写入模式（EBC.UI.SELECTION 只公开 Clear/Add，Remove 需适配器模拟）。</summary>
++    public enum EasyBimSelectionMode
++    {
++        Replace = 0,
++        Add = 1,
++        Remove = 2
++    }
++
++    /// <summary>选择集写入结果，带操作后的选择数量。</summary>
++    public sealed class EasyBimSelectionEditResult : EasyBimWriteResult
++    {
++        EasyBimSelectionEditResult(
++            bool success,
++            EasyBimGatewayErrorCode code,
++            string message,
++            int count)
++            : base(success, code, message)
++        {
++            Count = count;
++        }
++
++        public int Count { get; }
++
++        public static EasyBimSelectionEditResult Ok(int count, string message)
++        {
++            return new EasyBimSelectionEditResult(
++                true,
++                EasyBimGatewayErrorCode.None,
++                message,
++                count);
++        }
++
++        public static new EasyBimSelectionEditResult Fail(
++            EasyBimGatewayErrorCode code,
++            string message)
++        {
++            return new EasyBimSelectionEditResult(false, code, message, 0);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs b/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
+index 42ce8c5..13fc119 100644
+--- a/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
+@@ -53,6 +53,40 @@ namespace EasyBim.RhinoInside.Contracts
+         /// <summary>读取当前选择集（EBC.UI.SELECTION）；空选择返回空列表。</summary>
+         IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document);
+ 
++        /// <summary>读取视图列表（EBC.DOC.VIEW_LIST）。</summary>
++        IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo document);
++
++        /// <summary>
++        /// 读取标高列表。[待确认] 公开能力清单没有独立 Level 枚举，
++        /// 可能需从楼层视图 TopLevel/BotLevel 或 GuiDB.Level 推导。
++        /// </summary>
++        IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo document);
++
++        /// <summary>读取轴网列表。[待确认] 公开能力清单没有独立轴网枚举条目。</summary>
++        IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo document);
++
++        /// <summary>
++        /// 读取类别列表。公开资料没有独立类别实体，当前由图元类型/类名归并，
++        /// [待确认] ClassName/ClassCName 与类别的稳定映射。
++        /// </summary>
++        IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo document);
++
++        /// <summary>按类别读取图元类型（EBC.DOC.ELEMENT_TYPES）；category 为空表示全部。</summary>
++        IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
++            EasyBimDocumentInfo document,
++            string category);
++
++        /// <summary>
++        /// 写入选择集（EBC.UI.SELECTION）。
++        /// Replace = ClearSelection + AddToSelection；Add = AddToSelection；
++        /// Remove 公开 API 未提供，适配器需读取当前选择后重建（[待确认]）。
++        /// 必须在 EasyBIM 宿主主线程调用。
++        /// </summary>
++        EasyBimSelectionEditResult SetSelection(
++            EasyBimDocumentInfo document,
++            IReadOnlyList<EasyBimElementRef> elements,
++            EasyBimSelectionMode mode);
++
+         /// <summary>
+         /// 开始事务（EBC.TXN.SCOPE / EBC.TXN.PUSH）。
+         /// 必须在 EasyBIM 宿主主线程调用；返回的事务对象由调用方 Commit/Rollback。
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimCategoriesComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimCategoriesComponent.cs
+new file mode 100644
+index 0000000..6195d8e
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimCategoriesComponent.cs
+@@ -0,0 +1,85 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Categories：读取类别、专业与类型数量。
++    /// [待确认] 公开资料没有独立类别实体，当前按类型/类名归并。
++    /// </summary>
++    public sealed class EasyBimCategoriesComponent : EasyBimComponentBase
++    {
++        public EasyBimCategoriesComponent()
++            : base(
++                "EasyBIM Categories",
++                "EB Cats",
++                "读取 EasyBIM 类别、专业与每个类别的类型数量。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("4cd89083-f48c-437d-897a-65f5524a7448"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddTextParameter("CategoryNames", "Names", "类别名列表", GH_ParamAccess.list);
++            pManager.AddTextParameter("Disciplines", "Disc", "专业名列表；宿主不提供时为空", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("TypeCounts", "Types", "每个类别的类型数量", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("Count", "Count", "类别数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            DA.GetData(0, ref documentGoo);
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++
++            var categories = EasyBimGatewayAccess.Call(gateway => gateway.GetCategories(document)) ??
++                             new List<EasyBimCategory>();
++
++            var names = new List<string>();
++            var disciplines = new List<string>();
++            var typeCounts = new List<int>();
++
++            for (var i = 0; i < categories.Count; i++)
++            {
++                var category = categories[i];
++                if (category == null)
++                    continue;
++
++                names.Add(category.Name);
++                disciplines.Add(category.Discipline);
++                typeCounts.Add(category.TypeCount);
++            }
++
++            DA.SetDataList(0, names);
++            DA.SetDataList(1, disciplines);
++            DA.SetDataList(2, typeCounts);
++            DA.SetData(3, names.Count);
++
++            if (names.Count == 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "EasyBIM 返回 0 个类别。若项目实际有类型，请检查类别归并规则（[待确认]：DbElementType 类别字段/ClassCName）。");
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimGridsComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimGridsComponent.cs
+new file mode 100644
+index 0000000..86bbbce
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimGridsComponent.cs
+@@ -0,0 +1,119 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Grids：读取轴网名称与轴线。
++    /// [待确认] 公开能力清单没有独立轴网枚举条目，真实数据来源待真机确认。
++    /// </summary>
++    public sealed class EasyBimGridsComponent : EasyBimComponentBase
++    {
++        public EasyBimGridsComponent()
++            : base(
++                "EasyBIM Grids",
++                "EB Grids",
++                "读取 EasyBIM 轴网名称与轴线（Rhino PolylineCurve）。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("4bcdfab4-d566-4ab6-90aa-2f7a7f6825a1"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddTextParameter("GridNames", "Names", "轴网名列表", GH_ParamAccess.list);
++            pManager.AddCurveParameter("Curves", "Curves", "轴线（与 GridNames 对应）", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("Count", "Count", "有效轴网数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            DA.GetData(0, ref documentGoo);
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++
++            var grids = EasyBimGatewayAccess.Call(gateway => gateway.GetGrids(document)) ??
++                        new List<EasyBimGrid>();
++
++            var names = new List<string>();
++            var curves = new List<Curve>();
++            var skipped = 0;
++
++            for (var i = 0; i < grids.Count; i++)
++            {
++                var grid = grids[i];
++                if (grid == null || grid.Curve == null || grid.Curve.Points.Count < 2)
++                {
++                    skipped++;
++                    continue;
++                }
++
++                var points = new List<Point3d>();
++                for (var p = 0; p < grid.Curve.Points.Count; p++)
++                {
++                    var point = grid.Curve.Points[p];
++                    if (point != null)
++                        points.Add(new Point3d(point.X, point.Y, point.Z));
++                }
++
++                if (points.Count < 2)
++                {
++                    skipped++;
++                    continue;
++                }
++
++                if (grid.Curve.Closed &&
++                    !points[0].EpsilonEquals(points[points.Count - 1], 0.001))
++                {
++                    points.Add(points[0]);
++                }
++
++                var curve = new PolylineCurve(points);
++                if (!curve.IsValid)
++                {
++                    skipped++;
++                    continue;
++                }
++
++                names.Add(grid.Name);
++                curves.Add(curve);
++            }
++
++            DA.SetDataList(0, names);
++            DA.SetDataList(1, curves);
++            DA.SetData(2, names.Count);
++
++            if (names.Count == 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "EasyBIM 返回 0 条有效轴线。若项目实际有轴网，请检查轴网数据来源（[待确认]）。");
++            }
++            else if (skipped > 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "有 " + skipped + " 条轴网因缺少有效轴线被跳过。");
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimLevelsComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimLevelsComponent.cs
+new file mode 100644
+index 0000000..7d0b0e7
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimLevelsComponent.cs
+@@ -0,0 +1,85 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Levels：读取标高。
++    /// [待确认] 公开能力清单没有独立 Level 枚举条目，真实数据来源待真机确认。
++    /// </summary>
++    public sealed class EasyBimLevelsComponent : EasyBimComponentBase
++    {
++        public EasyBimLevelsComponent()
++            : base(
++                "EasyBIM Levels",
++                "EB Levels",
++                "读取 EasyBIM 标高名称、标高值（mm）与 LevelId。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("d97eabe8-0190-4bab-9e86-ee2562e0a097"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddTextParameter("LevelNames", "Names", "标高名列表", GH_ParamAccess.list);
++            pManager.AddNumberParameter("Elevations", "Elev", "标高值（mm）", GH_ParamAccess.list);
++            pManager.AddTextParameter("LevelIds", "Ids", "LevelId 列表（稳定键）", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("Count", "Count", "标高数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            DA.GetData(0, ref documentGoo);
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++
++            var levels = EasyBimGatewayAccess.Call(gateway => gateway.GetLevels(document)) ??
++                         new List<EasyBimLevel>();
++
++            var names = new List<string>();
++            var elevations = new List<double>();
++            var ids = new List<string>();
++
++            for (var i = 0; i < levels.Count; i++)
++            {
++                var level = levels[i];
++                if (level == null)
++                    continue;
++
++                names.Add(level.Name);
++                elevations.Add(level.Elevation);
++                ids.Add(level.LevelId);
++            }
++
++            DA.SetDataList(0, names);
++            DA.SetDataList(1, elevations);
++            DA.SetDataList(2, ids);
++            DA.SetData(3, names.Count);
++
++            if (names.Count == 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "EasyBIM 返回 0 个标高。若项目实际有标高，请检查 Level 数据来源（[待确认]：GuiDB.Level 或楼层视图 TopLevel/BotLevel）。");
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSelectionSetComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSelectionSetComponent.cs
+new file mode 100644
+index 0000000..4b88028
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSelectionSetComponent.cs
+@@ -0,0 +1,142 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Selection Set：把构件写入 EasyBIM 选择集。
++    /// Mode：0=Replace，1=Add，2=Remove。
++    /// [待确认] 公开 API 没有 Remove，真实适配器需读取当前选择后重建。
++    /// </summary>
++    public sealed class EasyBimSelectionSetComponent : EasyBimComponentBase
++    {
++        public EasyBimSelectionSetComponent()
++            : base(
++                "EasyBIM Selection Set",
++                "EB Sel Set",
++                "写入 EasyBIM 选择集：Mode 0=Replace，1=Add，2=Remove。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("b72ff1da-13a1-4dea-98da-58d2a36a54a8"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Elements",
++                "E",
++                "要写入选择集的构件；Replace 时为空表示清空选择",
++                GH_ParamAccess.list);
++            pManager[1].Optional = true;
++
++            pManager.AddIntegerParameter(
++                "Mode",
++                "Mode",
++                "0=Replace，1=Add，2=Remove",
++                GH_ParamAccess.item,
++                0);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddBooleanParameter("Success", "OK", "选择集写入是否成功", GH_ParamAccess.item);
++            pManager.AddIntegerParameter("Count", "Count", "操作后的选择数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            var goos = new List<EasyBimElementGoo>();
++            var modeValue = 0;
++
++            DA.GetData(0, ref documentGoo);
++            DA.GetDataList(1, goos);
++            DA.GetData(2, ref modeValue);
++
++            EasyBimSelectionMode mode;
++            if (!TryParseMode(modeValue, out mode))
++            {
++                Fail(DA, "Mode 必须是 0=Replace、1=Add、2=Remove；收到：" + modeValue);
++                return;
++            }
++
++            var elements = new List<EasyBimElementRef>();
++            for (var i = 0; i < goos.Count; i++)
++            {
++                var goo = goos[i];
++                if (goo != null && goo.Value != null && goo.Value.IsValid)
++                    elements.Add(goo.Value);
++            }
++
++            if (elements.Count == 0 && mode != EasyBimSelectionMode.Replace)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "Elements 为空：Add/Remove 不会改变选择集。若想清空选择，请使用 Mode=0（Replace）。");
++            }
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.SetSelection(document, elements, mode));
++
++            if (result == null)
++            {
++                Fail(DA, "选择集写入失败：网关未返回结果。");
++                return;
++            }
++
++            DA.SetData(0, result.Success);
++            DA.SetData(1, result.Count);
++
++            if (!result.Success)
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, result.Message);
++        }
++
++        static bool TryParseMode(int value, out EasyBimSelectionMode mode)
++        {
++            if (value == (int)EasyBimSelectionMode.Replace)
++            {
++                mode = EasyBimSelectionMode.Replace;
++                return true;
++            }
++
++            if (value == (int)EasyBimSelectionMode.Add)
++            {
++                mode = EasyBimSelectionMode.Add;
++                return true;
++            }
++
++            if (value == (int)EasyBimSelectionMode.Remove)
++            {
++                mode = EasyBimSelectionMode.Remove;
++                return true;
++            }
++
++            mode = EasyBimSelectionMode.Replace;
++            return false;
++        }
++
++        void Fail(IGH_DataAccess DA, string message)
++        {
++            DA.SetData(0, false);
++            DA.SetData(1, 0);
++            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, message);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTypesComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTypesComponent.cs
+new file mode 100644
+index 0000000..0b276a4
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTypesComponent.cs
+@@ -0,0 +1,113 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Types：按类别读取图元类型、类型 Id 与默认参数。
++    /// [待确认] DbElementType 的显示名/类别/默认参数字段未在公开资料中确认。
++    /// </summary>
++    public sealed class EasyBimTypesComponent : EasyBimComponentBase
++    {
++        public EasyBimTypesComponent()
++            : base(
++                "EasyBIM Types",
++                "EB Types",
++                "按类别读取 EasyBIM 图元类型（DbElementType）及其默认参数。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("913bf3b9-ba57-4f22-9fcc-5b23cc732c46"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddTextParameter(
++                "Category",
++                "Cat",
++                "类别名；留空表示读取全部类型",
++                GH_ParamAccess.item,
++                string.Empty);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddTextParameter("TypeNames", "Names", "类型显示名列表", GH_ParamAccess.list);
++            pManager.AddTextParameter("TypeIds", "Ids", "类型 UniqueId 列表（稳定键）", GH_ParamAccess.list);
++            pManager.AddTextParameter("Parameters", "Params", "每个类型的默认参数，格式 key=value; key=value", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("Count", "Count", "类型数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            var category = string.Empty;
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref category);
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            var types = EasyBimGatewayAccess.Call(
++                gateway => gateway.GetElementTypes(document, category)) ??
++                new List<EasyBimElementTypeInfo>();
++
++            var names = new List<string>();
++            var ids = new List<string>();
++            var parameters = new List<string>();
++
++            for (var i = 0; i < types.Count; i++)
++            {
++                var type = types[i];
++                if (type == null)
++                    continue;
++
++                names.Add(type.Name);
++                ids.Add(type.TypeId);
++                parameters.Add(DescribeParameters(type.Parameters));
++            }
++
++            DA.SetDataList(0, names);
++            DA.SetDataList(1, ids);
++            DA.SetDataList(2, parameters);
++            DA.SetData(3, names.Count);
++
++            if (names.Count == 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    string.IsNullOrEmpty(category)
++                        ? "EasyBIM 返回 0 个类型。请检查 GetAllElementTypes 适配（[待确认]）。"
++                        : "类别“" + category + "”下没有类型。请先用 EasyBIM Categories 确认类别名，或留空 Category 读取全部。");
++            }
++        }
++
++        static string DescribeParameters(IReadOnlyList<EasyBimParameter> parameters)
++        {
++            if (parameters == null || parameters.Count == 0)
++                return string.Empty;
++
++            var parts = new List<string>();
++            for (var i = 0; i < parameters.Count; i++)
++            {
++                var parameter = parameters[i];
++                if (parameter != null)
++                    parts.Add(parameter.Key + "=" + parameter.Value);
++            }
++
++            return string.Join("; ", parts);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimViewsComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimViewsComponent.cs
+new file mode 100644
+index 0000000..f98da3b
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimViewsComponent.cs
+@@ -0,0 +1,96 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Views：读取视图列表与活动视图。
++    /// [待确认] View 的 ViewType/活动状态字段未在公开资料中确认。
++    /// </summary>
++    public sealed class EasyBimViewsComponent : EasyBimComponentBase
++    {
++        public EasyBimViewsComponent()
++            : base(
++                "EasyBIM Views",
++                "EB Views",
++                "读取 EasyBIM 视图列表、视图 Id、活动视图与视图类型。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("1692ec38-0b1e-472f-964f-21c6bde7c9e4"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddTextParameter("ViewNames", "Names", "视图名列表", GH_ParamAccess.list);
++            pManager.AddTextParameter("ViewIds", "Ids", "视图 UniqueId 列表（稳定键）", GH_ParamAccess.list);
++            pManager.AddTextParameter("ActiveView", "Active", "当前活动视图名；无活动视图时为空", GH_ParamAccess.item);
++            pManager.AddTextParameter("ViewType", "Type", "视图类型列表，与 ViewNames 对应", GH_ParamAccess.list);
++            pManager.AddIntegerParameter("Count", "Count", "视图数量", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            DA.GetData(0, ref documentGoo);
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++
++            var views = EasyBimGatewayAccess.Call(gateway => gateway.GetViews(document)) ??
++                        new List<EasyBimView>();
++
++            var names = new List<string>();
++            var ids = new List<string>();
++            var types = new List<string>();
++            var active = string.Empty;
++
++            for (var i = 0; i < views.Count; i++)
++            {
++                var view = views[i];
++                if (view == null)
++                    continue;
++
++                names.Add(view.Name);
++                ids.Add(view.ViewId);
++                types.Add(view.ViewType);
++                if (view.IsActive)
++                    active = view.Name;
++            }
++
++            DA.SetDataList(0, names);
++            DA.SetDataList(1, ids);
++            DA.SetData(2, active);
++            DA.SetDataList(3, types);
++            DA.SetData(4, names.Count);
++
++            if (names.Count == 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "EasyBIM 返回 0 个视图。请确认项目已打开，或记录 View 枚举接口的 [待确认] 项。");
++            }
++            else if (string.IsNullOrEmpty(active))
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "没有识别到活动视图。当前实现依赖 View 的活动状态字段（[待确认]）。");
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
+index 061dbf5..ba7bf1d 100644
+--- a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
+@@ -21,7 +21,7 @@ namespace EasyBim.RhinoInside.Grasshopper.EasyBim
+ 
+         public override string Description
+         {
+-            get { return "EasyBIM GH 组件：文档/图层/查询/身份/参数/几何/选择集读取，以及事务、创建、写参数、删除、变换与 Brep→Mesh。"; }
++            get { return "EasyBIM GH 组件：文档/图层/查询/身份/参数/几何/选择集/视图/标高/轴网/类别/类型读取，以及事务、创建、写参数、删除、变换与 Brep→Mesh。"; }
+         }
+ 
+         public override Guid Id
+diff --git a/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs b/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
+index 154c6d5..7828d0b 100644
+--- a/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
+@@ -117,6 +117,54 @@ namespace EasyBim.RhinoInside.Interop
+                 "选择集读取尚未实现。[待确认] 需确认 UserInterface.GetSelectedElements() 在 GH 求解线程上的可调用性与返回类型。");
+         }
+ 
++        public IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo document)
++        {
++            throw NotImplemented(
++                "视图读取尚未实现。[待确认] 公开签名为 Document.GetViews(ViewFilter)，" +
++                "但 View 的 UniqueId/Name/ViewType/活动状态字段未在公开资料中给出，需反射核对这些属性。");
++        }
++
++        public IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo document)
++        {
++            throw NotImplemented(
++                "标高读取尚未实现。[待确认] 公开能力清单没有独立 Level 枚举条目；" +
++                "可能需从 GuiDB.Level 或楼层视图 TopLevel/BotLevel 推导，需真机确认数据来源与单位。");
++        }
++
++        public IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo document)
++        {
++            throw NotImplemented(
++                "轴网读取尚未实现。[待确认] 公开能力清单没有独立轴网枚举条目；" +
++                "需确认 GuiDB 轴网类型、名称与轴线几何的读取方式。");
++        }
++
++        public IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo document)
++        {
++            throw NotImplemented(
++                "类别读取尚未实现。[待确认] 公开资料没有独立类别实体；" +
++                "需确认 DbElementType 的类别字段，或按 ClassName/ClassCName 归并的稳定规则。");
++        }
++
++        public IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
++            EasyBimDocumentInfo document,
++            string category)
++        {
++            throw NotImplemented(
++                "类型读取尚未实现。[待确认] 公开签名为 GetAllElementTypes() / GetElementTypes(Type)，" +
++                "但 DbElementType 的 UniqueId/显示名/类别/默认参数字段未在公开资料中给出。");
++        }
++
++        public EasyBimSelectionEditResult SetSelection(
++            EasyBimDocumentInfo document,
++            IReadOnlyList<EasyBimElementRef> elements,
++            EasyBimSelectionMode mode)
++        {
++            return EasyBimSelectionEditResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "选择集写入尚未实现。[待确认] 公开签名为 ClearSelection() / AddToSelection(DbElement) / " +
++                "AddToSelection(List<DbElement>)；Remove 需读取当前选择后 Clear + 重新 Add，需真机确认防回环与 UI 线程要求。");
++        }
++
+         public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document)
+         {
+             throw NotImplemented(
+diff --git a/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs b/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
+index f189fe9..c30a7a7 100644
+--- a/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
+@@ -29,6 +29,10 @@ namespace EasyBim.RhinoInside.Interop
+             new Dictionary<string, StubElement>(StringComparer.Ordinal);
+         readonly List<StubTransaction> transactions = new List<StubTransaction>();
+         readonly HashSet<string> selection = new HashSet<string>(StringComparer.Ordinal);
++        readonly List<EasyBimView> views = CreateViews();
++        readonly List<EasyBimLevel> levels = CreateLevels();
++        readonly List<EasyBimGrid> grids = CreateGrids();
++        readonly List<EasyBimElementTypeInfo> types = CreateTypes();
+ 
+         readonly EasyBimDocumentInfo document = new EasyBimDocumentInfo(
+             "stub-document",
+@@ -182,6 +186,131 @@ namespace EasyBim.RhinoInside.Interop
+             }
+         }
+ 
++        public IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo documentInfo)
++        {
++            return new List<EasyBimView>(views);
++        }
++
++        public IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo documentInfo)
++        {
++            return new List<EasyBimLevel>(levels);
++        }
++
++        public IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo documentInfo)
++        {
++            return new List<EasyBimGrid>(grids);
++        }
++
++        public IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo documentInfo)
++        {
++            var names = new List<string>();
++            var counts = new List<int>();
++
++            for (var i = 0; i < types.Count; i++)
++            {
++                var category = types[i].Category;
++                var index = names.IndexOf(category);
++                if (index < 0)
++                {
++                    names.Add(category);
++                    counts.Add(1);
++                }
++                else
++                {
++                    counts[index] = counts[index] + 1;
++                }
++            }
++
++            var result = new List<EasyBimCategory>();
++            for (var i = 0; i < names.Count; i++)
++                result.Add(new EasyBimCategory(names[i], DisciplineOf(names[i]), counts[i]));
++
++            return result;
++        }
++
++        public IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
++            EasyBimDocumentInfo documentInfo,
++            string category)
++        {
++            var result = new List<EasyBimElementTypeInfo>();
++            for (var i = 0; i < types.Count; i++)
++            {
++                if (string.IsNullOrEmpty(category) ||
++                    string.Equals(types[i].Category, category, StringComparison.OrdinalIgnoreCase))
++                {
++                    result.Add(types[i]);
++                }
++            }
++
++            return result;
++        }
++
++        public EasyBimSelectionEditResult SetSelection(
++            EasyBimDocumentInfo documentInfo,
++            IReadOnlyList<EasyBimElementRef> elements,
++            EasyBimSelectionMode mode)
++        {
++            if (documentInfo == null || !documentInfo.IsValid)
++            {
++                return EasyBimSelectionEditResult.Fail(
++                    EasyBimGatewayErrorCode.NoDocument,
++                    "没有有效的 EasyBIM 文档，无法写入选择集。");
++            }
++
++            if (mode != EasyBimSelectionMode.Replace &&
++                mode != EasyBimSelectionMode.Add &&
++                mode != EasyBimSelectionMode.Remove)
++            {
++                return EasyBimSelectionEditResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "未知选择集模式：" + mode + "。可用值：Replace / Add / Remove。");
++            }
++
++            lock (gate)
++            {
++                var matched = new List<string>();
++                var skipped = 0;
++                if (elements != null)
++                {
++                    for (var i = 0; i < elements.Count; i++)
++                    {
++                        var element = elements[i];
++                        if (element == null || !element.IsValid || !elementsContain(element.UniqueId))
++                        {
++                            skipped++;
++                            continue;
++                        }
++
++                        if (!matched.Contains(element.UniqueId))
++                            matched.Add(element.UniqueId);
++                    }
++                }
++
++                if (mode == EasyBimSelectionMode.Replace)
++                    selection.Clear();
++
++                for (var i = 0; i < matched.Count; i++)
++                {
++                    if (mode == EasyBimSelectionMode.Remove)
++                        selection.Remove(matched[i]);
++                    else
++                        selection.Add(matched[i]);
++                }
++
++                var message = "选择集模式 " + mode + " 完成，当前 " + selection.Count + " 个构件";
++                if (skipped > 0)
++                    message += "；跳过 " + skipped + " 个不存在/无效的 UniqueId";
++                message += "。";
++
++                return EasyBimSelectionEditResult.Ok(selection.Count, message);
++            }
++        }
++
++        bool elementsContain(string uniqueId)
++        {
++            return !string.IsNullOrEmpty(uniqueId) && elements.ContainsKey(uniqueId);
++        }
++
+         public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo documentInfo)
+         {
+             lock (gate)
+@@ -629,6 +758,83 @@ namespace EasyBim.RhinoInside.Interop
+                 elements[pair.Key] = pair.Value.Clone();
+         }
+ 
++        static List<EasyBimView> CreateViews()
++        {
++            return new List<EasyBimView>
++            {
++                new EasyBimView("view-1f", "1F 平面", "楼层视图", true),
++                new EasyBimView("view-3d", "三维视图", "三维视图", false),
++                new EasyBimView("view-elev", "南立面", "立面视图", false)
++            };
++        }
++
++        static List<EasyBimLevel> CreateLevels()
++        {
++            return new List<EasyBimLevel>
++            {
++                new EasyBimLevel("level-1", "1F", 0),
++                new EasyBimLevel("level-2", "2F", 3600),
++                new EasyBimLevel("level-3", "3F", 7200)
++            };
++        }
++
++        static List<EasyBimGrid> CreateGrids()
++        {
++            return new List<EasyBimGrid>
++            {
++                new EasyBimGrid("1", GridCurve(0, 0, 0, 12000)),
++                new EasyBimGrid("2", GridCurve(6000, 0, 6000, 12000)),
++                new EasyBimGrid("A", GridCurve(0, 0, 12000, 0)),
++                new EasyBimGrid("B", GridCurve(0, 4000, 12000, 4000))
++            };
++        }
++
++        static EasyBimCurveData GridCurve(double x1, double y1, double x2, double y2)
++        {
++            return new EasyBimCurveData(
++                new[]
++                {
++                    new EasyBimPoint3d(x1, y1, 0),
++                    new EasyBimPoint3d(x2, y2, 0)
++                },
++                false);
++        }
++
++        static List<EasyBimElementTypeInfo> CreateTypes()
++        {
++            return new List<EasyBimElementTypeInfo>
++            {
++                Type("type-wall-basic", "基本墙", "墙体", "厚度", "200"),
++                Type("type-wall-shear", "剪力墙", "墙体", "厚度", "300"),
++                Type("type-door-single", "单开门", "门窗", "宽度", "900"),
++                Type("type-window-sliding", "推拉窗", "门窗", "宽度", "1500"),
++                Type("type-beam-concrete", "混凝土梁", "梁", "截面", "300x600"),
++                Type("type-column-concrete", "混凝土柱", "柱", "截面", "500x500")
++            };
++        }
++
++        static EasyBimElementTypeInfo Type(
++            string id,
++            string name,
++            string category,
++            string parameterKey,
++            string parameterValue)
++        {
++            return new EasyBimElementTypeInfo(
++                id,
++                name,
++                category,
++                new[] { new EasyBimParameter(parameterKey, parameterValue) });
++        }
++
++        static string DisciplineOf(string category)
++        {
++            return string.Equals(category, "梁", StringComparison.OrdinalIgnoreCase) ||
++                   string.Equals(category, "柱", StringComparison.OrdinalIgnoreCase)
++                ? "结构"
++                : "建筑";
++        }
++
+         sealed class StubElement
+         {
+             public EasyBimElementRef Ref;
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/ContextSmoke.cs b/tools/EasyBim.RhinoInside.GhHarness/ContextSmoke.cs
+new file mode 100644
+index 0000000..2ecc823
+--- /dev/null
++++ b/tools/EasyBim.RhinoInside.GhHarness/ContextSmoke.cs
+@@ -0,0 +1,315 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Interop;
++
++namespace EasyBim.RhinoInside.GhHarness
++{
++    /// <summary>
++    /// 无 Rhino、无 EasyBIM 的 RIR 上下文 smoke：
++    /// 视图 / 标高 / 轴网 / 类别 / 类型 / 选择集写入。
++    /// 直接使用 StubEasyBimGateway，可在 Linux 上以 net8 驱动运行同一份源码。
++    /// </summary>
++    internal static class ContextSmoke
++    {
++        public static int Run()
++        {
++            Console.WriteLine("== EasyBIM RIR 上下文 Smoke（Stub 内存网关，无 Rhino） ==");
++
++            var failures = 0;
++            var checks = 0;
++            var gateway = new StubEasyBimGateway();
++            var document = gateway.GetCurrentDocument();
++
++            // 视图
++            var views = gateway.GetViews(document);
++            Check(ref checks, ref failures, "视图数量", views.Count == 3);
++            Check(ref checks, ref failures, "视图 Id 非空", AllViewsHaveIds(views));
++            Check(ref checks, ref failures, "活动视图唯一", ActiveViewCount(views) == 1);
++            Check(ref checks, ref failures, "活动视图名", ActiveViewName(views) == "1F 平面");
++            Check(ref checks, ref failures, "视图类型非空", AllViewTypesHaveValues(views));
++
++            // 标高
++            var levels = gateway.GetLevels(document);
++            Check(ref checks, ref failures, "标高数量", levels.Count == 3);
++            Check(ref checks, ref failures, "标高值", ElevationsMatch(levels, 0, 3600, 7200));
++            Check(ref checks, ref failures, "LevelId 非空", AllLevelsHaveIds(levels));
++
++            // 轴网
++            var grids = gateway.GetGrids(document);
++            Check(ref checks, ref failures, "轴网数量", grids.Count == 4);
++            Check(ref checks, ref failures, "轴网名", GridNamesMatch(grids, "1", "2", "A", "B"));
++            Check(ref checks, ref failures, "轴线有效", AllGridsHaveCurves(grids));
++
++            // 类别
++            var categories = gateway.GetCategories(document);
++            Check(ref checks, ref failures, "类别数量", categories.Count == 4);
++            Check(ref checks, ref failures, "类别类型数合计", SumTypeCounts(categories) == 6);
++            Check(ref checks, ref failures, "类别专业非空", AllCategoriesHaveDiscipline(categories));
++
++            // 类型
++            var allTypes = gateway.GetElementTypes(document, null);
++            var wallTypes = gateway.GetElementTypes(document, "墙体");
++            Check(ref checks, ref failures, "全部类型数量", allTypes.Count == 6);
++            Check(ref checks, ref failures, "按类别筛选类型", wallTypes.Count == 2);
++            Check(ref checks, ref failures, "类型 Id 非空", AllTypesHaveIds(allTypes));
++            Check(ref checks, ref failures, "类型参数非空", AllTypesHaveParameters(allTypes));
++
++            // 选择集：先创建 3 个构件
++            var first = CreateElement(gateway, document, 1);
++            var second = CreateElement(gateway, document, 2);
++            var third = CreateElement(gateway, document, 3);
++            Check(ref checks, ref failures, "创建测试构件", first != null && second != null && third != null);
++            if (first == null || second == null || third == null)
++            {
++                PrintSummary(checks, failures);
++                return 1;
++            }
++
++            var replace = gateway.SetSelection(
++                document,
++                new[] { first, second },
++                EasyBimSelectionMode.Replace);
++            Check(ref checks, ref failures, "Replace 成功", replace.Success && replace.Count == 2);
++            Check(ref checks, ref failures, "Replace 读回", gateway.GetSelection(document).Count == 2);
++
++            var add = gateway.SetSelection(
++                document,
++                new[] { third },
++                EasyBimSelectionMode.Add);
++            Check(ref checks, ref failures, "Add 成功", add.Success && add.Count == 3);
++            Check(ref checks, ref failures, "Add 读回", gateway.GetSelection(document).Count == 3);
++
++            var addDuplicate = gateway.SetSelection(
++                document,
++                new[] { third },
++                EasyBimSelectionMode.Add);
++            Check(ref checks, ref failures, "Add 去重", addDuplicate.Success && addDuplicate.Count == 3);
++
++            var remove = gateway.SetSelection(
++                document,
++                new[] { third },
++                EasyBimSelectionMode.Remove);
++            Check(ref checks, ref failures, "Remove 成功", remove.Success && remove.Count == 2);
++            Check(ref checks, ref failures, "Remove 读回", gateway.GetSelection(document).Count == 2);
++
++            var removeAll = gateway.SetSelection(
++                document,
++                new[] { first, second },
++                EasyBimSelectionMode.Remove);
++            Check(ref checks, ref failures, "Remove 全部", removeAll.Success && removeAll.Count == 0);
++            Check(ref checks, ref failures, "清空读回", gateway.GetSelection(document).Count == 0);
++
++            var missing = new EasyBimElementRef("missing-id", document.DocumentId, "TestWall", "测试墙", 1, "建筑");
++            var replaceWithMissing = gateway.SetSelection(
++                document,
++                new[] { first, missing },
++                EasyBimSelectionMode.Replace);
++            Check(
++                ref checks,
++                ref failures,
++                "Replace 跳过不存在",
++                replaceWithMissing.Success && replaceWithMissing.Count == 1);
++
++            var clear = gateway.SetSelection(
++                document,
++                new EasyBimElementRef[0],
++                EasyBimSelectionMode.Replace);
++            Check(ref checks, ref failures, "Replace 空列表清空", clear.Success && clear.Count == 0);
++
++            var invalidMode = gateway.SetSelection(
++                document,
++                new[] { first },
++                (EasyBimSelectionMode)99);
++            Check(
++                ref checks,
++                ref failures,
++                "非法模式结构化失败",
++                !invalidMode.Success && invalidMode.Code == EasyBimGatewayErrorCode.InvalidArgument);
++
++            PrintSummary(checks, failures);
++            return failures == 0 ? 0 : 1;
++        }
++
++        static EasyBimElementRef CreateElement(
++            StubEasyBimGateway gateway,
++            EasyBimDocumentInfo document,
++            int index)
++        {
++            var draft = new EasyBimElementDraft(
++                "TestWall",
++                "测试墙",
++                1,
++                new EasyBimGeometry(
++                    new[]
++                    {
++                        new EasyBimPoint3d(index * 1000, 0, 0),
++                        new EasyBimPoint3d(index * 1000, 0, 3000)
++                    },
++                    null,
++                    null),
++                new[] { new EasyBimParameter("编号", "T-" + index) });
++
++            var transaction = gateway.BeginTransaction(document);
++            var result = gateway.CreateElement(document, transaction, draft);
++            var commit = transaction.Commit();
++            return result.Success && commit.Success ? result.Element : null;
++        }
++
++        static bool AllViewsHaveIds(IReadOnlyList<EasyBimView> views)
++        {
++            for (var i = 0; i < views.Count; i++)
++            {
++                if (string.IsNullOrEmpty(views[i].ViewId))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static int ActiveViewCount(IReadOnlyList<EasyBimView> views)
++        {
++            var count = 0;
++            for (var i = 0; i < views.Count; i++)
++            {
++                if (views[i].IsActive)
++                    count++;
++            }
++
++            return count;
++        }
++
++        static string ActiveViewName(IReadOnlyList<EasyBimView> views)
++        {
++            for (var i = 0; i < views.Count; i++)
++            {
++                if (views[i].IsActive)
++                    return views[i].Name;
++            }
++
++            return string.Empty;
++        }
++
++        static bool AllViewTypesHaveValues(IReadOnlyList<EasyBimView> views)
++        {
++            for (var i = 0; i < views.Count; i++)
++            {
++                if (string.IsNullOrEmpty(views[i].ViewType))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool ElevationsMatch(IReadOnlyList<EasyBimLevel> levels, params double[] expected)
++        {
++            if (levels.Count != expected.Length)
++                return false;
++
++            for (var i = 0; i < levels.Count; i++)
++            {
++                if (Math.Abs(levels[i].Elevation - expected[i]) > 1e-9)
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool AllLevelsHaveIds(IReadOnlyList<EasyBimLevel> levels)
++        {
++            for (var i = 0; i < levels.Count; i++)
++            {
++                if (string.IsNullOrEmpty(levels[i].LevelId))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool GridNamesMatch(IReadOnlyList<EasyBimGrid> grids, params string[] expected)
++        {
++            if (grids.Count != expected.Length)
++                return false;
++
++            for (var i = 0; i < grids.Count; i++)
++            {
++                if (!string.Equals(grids[i].Name, expected[i], StringComparison.Ordinal))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool AllGridsHaveCurves(IReadOnlyList<EasyBimGrid> grids)
++        {
++            for (var i = 0; i < grids.Count; i++)
++            {
++                if (grids[i].Curve == null || grids[i].Curve.Points.Count < 2)
++                    return false;
++            }
++
++            return true;
++        }
++
++        static int SumTypeCounts(IReadOnlyList<EasyBimCategory> categories)
++        {
++            var sum = 0;
++            for (var i = 0; i < categories.Count; i++)
++                sum += categories[i].TypeCount;
++
++            return sum;
++        }
++
++        static bool AllCategoriesHaveDiscipline(IReadOnlyList<EasyBimCategory> categories)
++        {
++            for (var i = 0; i < categories.Count; i++)
++            {
++                if (string.IsNullOrEmpty(categories[i].Discipline))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool AllTypesHaveIds(IReadOnlyList<EasyBimElementTypeInfo> types)
++        {
++            for (var i = 0; i < types.Count; i++)
++            {
++                if (string.IsNullOrEmpty(types[i].TypeId))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool AllTypesHaveParameters(IReadOnlyList<EasyBimElementTypeInfo> types)
++        {
++            for (var i = 0; i < types.Count; i++)
++            {
++                if (types[i].Parameters == null || types[i].Parameters.Count == 0)
++                    return false;
++            }
++
++            return true;
++        }
++
++        static void Check(ref int checks, ref int failures, string name, bool condition)
++        {
++            checks++;
++            if (condition)
++            {
++                Console.WriteLine("[PASS] " + name);
++                return;
++            }
++
++            failures++;
++            Console.WriteLine("[FAIL] " + name);
++        }
++
++        static void PrintSummary(int checks, int failures)
++        {
++            Console.WriteLine();
++            Console.WriteLine("== 结果: " + (checks - failures) + "/" + checks + " 通过，失败 " + failures + " ==");
++        }
++    }
++}
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/Program.cs b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+index 2f249aa..60bbb37 100644
+--- a/tools/EasyBim.RhinoInside.GhHarness/Program.cs
++++ b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+@@ -13,8 +13,8 @@ namespace EasyBim.RhinoInside.GhHarness
+     /// <summary>
+     /// 无宿主（不启动 EasyBIM）的 net48 控制台 harness：
+     /// 启动 RhinoCore → 加载 Rhino 自带 Grasshopper → headless 求解 .ghx → 校验输出 → 可选 Bake。
+-    /// --write-smoke 只验证 Stub 网关的写回/事务语义，不启动 RhinoCore。
+-    /// 常规模式必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
++    /// --write-smoke 只验证 Stub 网关的写回/事务语义，--context-smoke 验证视图/标高/轴网/类别/类型/选择集。
++    /// 两者都不启动 RhinoCore。常规模式必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
+     /// </summary>
+     internal static class Program
+     {
+@@ -32,6 +32,12 @@ namespace EasyBim.RhinoInside.GhHarness
+                 // 某些终端不支持切换编码，忽略。
+             }
+ 
++            if (Array.IndexOf(args, "--context-smoke") >= 0)
++            {
++                // 不启动 Rhino：验证视图/标高/轴网/类别/类型/选择集的 Stub 路径。
++                return ContextSmoke.Run();
++            }
++
+             if (Array.IndexOf(args, "--write-smoke") >= 0)
+             {
+                 // 必须放在 Run 之前：避免 JIT Run 时提前解析 Rhino / Grasshopper 类型。
+-- 
+2.47.3
+
