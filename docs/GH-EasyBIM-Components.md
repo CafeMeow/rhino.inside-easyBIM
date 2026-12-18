@@ -1,7 +1,7 @@
-# GH EasyBIM 组件（第一批只读 + 第二批写回）
+# GH EasyBIM 组件（第一批只读 + 第二批写回 + 第三批 RIR 上下文）
 
-> 分支：`feat/gh-easybim-components`（第一批，只读）与 `feat/gh-write-components`（第二批，写回）。
-> 范围：14 个 Grasshopper 组件（8 个只读 + 6 个写回）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
+> 分支：`feat/gh-easybim-components`（第一批，只读）、`feat/gh-write-components`（第二批，写回）、`feat/gh-rir-batch3`（第三批，RIR 风格上下文）。
+> 范围：20 个 Grasshopper 组件（8 只读 + 6 写回 + 6 上下文）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
 > 不包含：`easybim2rhino` 代码复制；`easybim-api` 实现代码改动；真实网关仍需 Windows 真机按 `[待确认]` 项落地。
 
 ## 1. 签名来源与边界
@@ -37,6 +37,12 @@
 | EasyBIM Set Parameter | `EBC.DOC.ELEMENT_PROPS`（setter `[待确认]`） |
 | EasyBIM Delete Element | `EBC.DOC.ELEMENT_REMOVE` |
 | EasyBIM Transform Element | `EBC.DOC.ELEMENT_TRANSFORM2D` / `ELEMENT_TRANSFORM3D` |
+| EasyBIM Views | `EBC.DOC.VIEW_LIST` / `VIEW_LOOKUP` |
+| EasyBIM Levels | `[待确认]`（无独立 Level 条目） |
+| EasyBIM Grids | `[待确认]`（无独立轴网条目） |
+| EasyBIM Categories | `EBC.DOC.ELEMENT_TYPES`（归并） |
+| EasyBIM Types | `EBC.DOC.ELEMENT_TYPES` |
+| EasyBIM Selection Set | `EBC.UI.SELECTION`（Remove 需模拟） |
 
 ## 2. 分层
 
@@ -53,7 +59,7 @@ src/
 - GH 组件只引用 `EasyBim.RhinoInside.Contracts` 的 `IEasyBimGateway` 与 DTO，**不引用 EBAPI / GuiDB / EB3D 类型**；
 - `EasyBim.RhinoInside.Interop` 是未来唯一允许 `using EBAPI / GuiDB / EB3D` 的位置；
 - 当前 `EbapiEasyBimGateway` 只是骨架，所有取数/写数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
-- `StubEasyBimGateway` 维护进程内构件表，支持创建/改参数/删除/变换/按 UniqueId 查找与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
+- `StubEasyBimGateway` 维护进程内构件表、视图/标高/轴网/类别/类型固定数据，支持创建/改参数/删除/变换/按 UniqueId 查找、选择集写入与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
 - `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → 未启用的 Stub（组件报可操作错误）。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关或启用的 Stub。
 
 ## 3. 组件清单（第一批：只读）
@@ -224,7 +230,9 @@ done
 ## 9. 已知限制与阻塞项
 
 - **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注；第一、二批的 Windows 功能验收都被第 8 节第 1 项（当前 Document 获取）阻塞；
-- **第一批只读、第二批写回**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
+- **第一批只读、第二批写回、第三批上下文**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
+- **上下文数据源未确认**：Views 依赖 View 字段；Levels/Grids 在公开能力清单中没有独立枚举条目；Categories 为归并结果，均需按第 11.6 节真机核对；
+- **Selection Set Remove 为模拟**：公开 API 只有 Clear/Add，Remove 需读取当前选择后重建，存在闪烁/回环风险；
 - **事务组件实验性**：GH 求解顺序不保证；不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
 - **跨组件非原子**：自动事务以单个写组件为边界，多个写组件各自提交，不是整批原子操作；
 - **圆弧有损**：曲线暂以离散折线表达，精度依赖 `[待确认]` 第 7 项；
@@ -245,7 +253,7 @@ done
 | 13 | EasyBIM Delete Element | `EB Delete` | Document(可选)、Transaction(可选)、Element | Success、Report | 同上 |
 | 14 | EasyBIM Transform Element | `EB Move` | Document(可选)、Transaction(可选)、Element、Transform | Element(Goo)、Success、Report | 同上 |
 
-组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。`.gha` 总计 14 个组件。
+组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。第三批完成后 `.gha` 总计 20 个组件。
 
 写组件的结构化失败约定：
 
@@ -322,7 +330,7 @@ Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/
 
 ### 10.4 Windows 验证步骤（写回）
 
-1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 14 个组件全部出现。
+1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 20 个组件全部出现。
 2. **按 UniqueId 查找**：先用 `EasyBIM Query Elements` 拿一个真实 UniqueId，再用 `EasyBIM Element By UniqueId` 回查；不存在时确认红色 RuntimeError。
 3. **自动事务创建**：`EasyBIM Add Element` 不接 Transaction，Category/Type/Geometry/Parameters 填好；确认 Success 且 EasyBIM 项目中出现新构件。
 4. **外层事务创建**：`EasyBIM Transaction` → `EasyBIM Add Element` 的 Transaction 输入；右键 Commit 前确认 EasyBIM 项目**没有**新构件，Commit 后出现；Rollback 后不出现。
@@ -352,11 +360,137 @@ Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/
 ### 10.6 本批次构建与 Stub 测试结果
 
 - 四腿 `Debug/Release × R8/R7` 构建 0 error；
-- `.gha` 包含 14 个组件；
+- `.gha` 包含 20 个组件（第二批完成时为 14 个，第三批新增 6 个）；
 - `--write-smoke` 的 Linux net8 驱动结果：**32/32 通过**，覆盖创建、查询、改参数、读回、变换、删除、失败路径、事务回滚、部分失败无残留、重复提交与已结束事务写入；
 - 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
 
-## 11. 参考出处
+## 11. 第三批：RIR 风格上下文组件
+
+### 11.1 组件清单
+
+| # | 组件名 | NickName | 输入 | 输出 | 数据来源 |
+| --- | --- | --- | --- | --- | --- |
+| 15 | EasyBIM Views | `EB Views` | Document(可选) | ViewNames、ViewIds、ActiveView、ViewType、Count | `EBC.DOC.VIEW_LIST` / `VIEW_LOOKUP` |
+| 16 | EasyBIM Levels | `EB Levels` | Document(可选) | LevelNames、Elevations、LevelIds、Count | `[待确认]` |
+| 17 | EasyBIM Grids | `EB Grids` | Document(可选) | GridNames、Curves、Count | `[待确认]` |
+| 18 | EasyBIM Categories | `EB Cats` | Document(可选) | CategoryNames、Disciplines、TypeCounts、Count | `EBC.DOC.ELEMENT_TYPES` 归并 |
+| 19 | EasyBIM Types | `EB Types` | Document(可选)、Category | TypeNames、TypeIds、Parameters、Count | `EBC.DOC.ELEMENT_TYPES` |
+| 20 | EasyBIM Selection Set | `EB Sel Set` | Document(可选)、Elements、Mode | Success、Count | `EBC.UI.SELECTION` |
+
+补充：
+
+- `EasyBIM Views` 的 `ViewType` 是与 `ViewNames` 平行的列表；`ActiveView` 是活动视图名。
+- `EasyBIM Types` 的 `Parameters` 每个类型一行，格式 `key=value; key=value`，与 `TypeNames` 平行。
+- `EasyBIM Selection Set` 的 `Mode` 为整数：0=Replace、1=Add、2=Remove；`Count` 是操作后的选择数量。
+
+约束：
+
+- 分类仍为 `EasyBIM`；`.gha` 总计 20 个组件。
+- 所有读取/写入经 `EasyBimGatewayAccess` → `GhUiThread` 调度到 Rhino UI 线程。
+- 无项目/API 不可用给可操作 RuntimeError；空列表给 Warning，不静默成功。
+
+### 11.2 RIR 风格连线
+
+```text
+EasyBIM Document ──Doc──┬──► EasyBIM Views
+                        ├──► EasyBIM Levels
+                        ├──► EasyBIM Grids
+                        └──► EasyBIM Categories ──Category──► EasyBIM Types
+                                                                    │ TypeNames / TypeIds / Parameters
+                                                                    └──► Panel / 后续写回
+
+EasyBIM Selection / Query Elements ──Elements──► EasyBIM Selection Set
+                                                   Mode = 0/1/2
+                                                   │ Success / Count
+                                                   └──► Panel
+```
+
+RIR 语义对照：
+
+| 组件 | RIR 对应 | 说明 |
+| --- | --- | --- |
+| EasyBIM Views | Revit Views | 视图名/Id/活动视图/类型 |
+| EasyBIM Levels | Revit Levels | 标高名/标高值/Id |
+| EasyBIM Grids | Revit Grids | 轴网名/轴线 |
+| EasyBIM Categories | Revit Categories | 类别/专业/类型数 |
+| EasyBIM Types | Revit Element Types | 类型名/Id/默认参数 |
+| EasyBIM Selection Set | Revit Selection | 写入 EasyBIM 选择集 |
+
+### 11.3 Selection Set 语义
+
+- `Mode=0` Replace：`ClearSelection()` 后逐个 `AddToSelection(...)`；Elements 为空表示清空选择。
+- `Mode=1` Add：逐个 `AddToSelection(...)`；重复项由宿主选择集去重。
+- `Mode=2` Remove：公开 API **没有** `RemoveFromSelection`；真实适配器需读取当前选择，`ClearSelection()` 后重新 Add 剩余项（`[待确认]` 防回环与闪烁）。
+- 选择集是 UI 状态，不是项目数据，因此**不需要 Transaction**。
+- 无效/不存在的 UniqueId 会被跳过，返回结构化结果与跳过数量说明；Stub 会体现在 Result.Message。
+- 组件输出 `Success` + 操作后的 `Count`；失败时 `Success=false` 并给红色 RuntimeError。
+
+### 11.4 Stub 数据与 `--context-smoke`
+
+Stub 固定数据：
+
+| 类型 | 内容 |
+| --- | --- |
+| 视图 | 1F 平面（活动）、三维视图、南立面 |
+| 标高 | 1F=0、2F=3600、3F=7200（mm） |
+| 轴网 | 1、2、A、B（XY 平面线段，单位 mm） |
+| 类别 | 墙体/门窗（建筑）、梁/柱（结构） |
+| 类型 | 6 个：基本墙、剪力墙、单开门、推拉窗、混凝土梁、混凝土柱 |
+
+Harness：
+
+```powershell
+.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --context-smoke
+```
+
+Linux 上用同一份 `ContextSmoke.cs` + Contracts/Interop 源码的 net8 驱动运行，结果 **31/31 通过**：
+
+- 视图数量/Id/活动视图/类型；
+- 标高数量/标高值/LevelId；
+- 轴网数量/名称/轴线有效性；
+- 类别数量/类型数合计/专业；
+- 类型总数/按类别筛选/TypeId/参数；
+- 选择集 Replace/Add/Remove/去重/清空/跳过不存在/非法模式结构化失败。
+
+### 11.5 Windows 验证步骤（上下文组件）
+
+1. `.gha` + 依赖 DLL 放入 Grasshopper `Libraries`，确认 20 个组件加载。
+2. `EasyBIM Views` 的 ViewNames/ViewIds 与 EasyBIM 视图列表一致；ActiveView 与当前活动页一致。
+3. `EasyBIM Levels` 的 Elevations 与 EasyBIM 标高一致（确认单位 mm）；LevelIds 稳定。
+4. `EasyBIM Grids` 的轴线与 EasyBIM 轴网重合；名称与编号一致。
+5. `EasyBIM Categories` 的 TypeCounts 与 `EasyBIM Types` 分类后数量一致。
+6. `EasyBIM Types` 按 Category 过滤后，TypeNames/TypeIds/Parameters 与 EasyBIM 类型属性一致。
+7. `EasyBIM Selection Set`：
+   - Replace 后 EasyBIM 选择集只剩目标构件；
+   - Add 后并集正确，重复项不增加；
+   - Remove 后目标构件从选择集移除，其余保留；
+   - Elements 为空 + Replace 清空选择。
+8. Remove 模拟过程中观察是否有闪烁/选择事件回环；记录 `[待确认]` 第 27 项。
+9. 在 Rhino UI 线程与工作线程两种入口各调用一次选择集写入，确认无跨线程异常。
+10. 关闭 EasyBIM 项目后重新求解，6 个组件必须给出可操作 RuntimeError，不能返回空列表冒充成功。
+
+### 11.6 `[待确认]` 清单（第三批新增）
+
+| # | 项 | 影响 | 探针/处理 |
+| --- | --- | --- | --- |
+| 22 | `View` 的 ViewType / 活动状态字段 | Views 的 ActiveView、ViewType | 反射 `GuiDB.View` 属性；确认 `GetViews(ViewFilter)` 的枚举值 |
+| 23 | 标高数据来源 | Levels | 确认 `GuiDB.Level` 是否存在，或从楼层视图 TopLevel/BotLevel 推导；单位 mm |
+| 24 | 轴网数据来源与几何编码 | Grids | 确认轴网类型、名称、轴线起终点；圆弧轴网是否支持 |
+| 25 | 类别归并规则 | Categories | 确认 `DbElementType` 类别字段，或按 ClassName/ClassCName 归并 |
+| 26 | `DbElementType` 的显示名/默认参数 | Types | 反射 UniqueId、名称、类别、默认参数集合 |
+| 27 | 选择集 Remove 模拟与防回环 | Selection Set | 读取当前选择 → Clear → 重新 Add；确认选择事件不会反向触发 GH |
+| 28 | 选择集写入的 UI 线程/重绘要求 | Selection Set | 从 UI 线程与工作线程各调用一次；确认是否需要 `Redraw` |
+| 29 | 标高/轴网单位 | Levels/Grids | 用已知 3600 mm 层高与 6000 mm 柱距对照 |
+| 30 | `ViewFilter` 枚举取值 | Views | 反射枚举；确认 All/2D/3D/活动视图过滤 |
+
+### 11.7 本批次构建与测试结果
+
+- 四腿 `Debug/Release × R8/R7` 构建 0 error；
+- `.gha` 包含 20 个组件；
+- `--context-smoke` 的 Linux net8 驱动结果：**31/31 通过**；
+- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
+
+## 12. 参考出处
 
 - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
 - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；

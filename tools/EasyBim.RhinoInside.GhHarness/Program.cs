@@ -13,8 +13,8 @@ namespace EasyBim.RhinoInside.GhHarness
     /// <summary>
     /// 无宿主（不启动 EasyBIM）的 net48 控制台 harness：
     /// 启动 RhinoCore → 加载 Rhino 自带 Grasshopper → headless 求解 .ghx → 校验输出 → 可选 Bake。
-    /// --write-smoke 只验证 Stub 网关的写回/事务语义，不启动 RhinoCore。
-    /// 常规模式必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
+    /// --write-smoke 只验证 Stub 网关的写回/事务语义，--context-smoke 验证视图/标高/轴网/类别/类型/选择集。
+    /// 两者都不启动 RhinoCore。常规模式必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
     /// </summary>
     internal static class Program
     {
@@ -30,6 +30,12 @@ namespace EasyBim.RhinoInside.GhHarness
             catch
             {
                 // 某些终端不支持切换编码，忽略。
+            }
+
+            if (Array.IndexOf(args, "--context-smoke") >= 0)
+            {
+                // 不启动 Rhino：验证视图/标高/轴网/类别/类型/选择集的 Stub 路径。
+                return ContextSmoke.Run();
             }
 
             if (Array.IndexOf(args, "--write-smoke") >= 0)

@@ -29,6 +29,10 @@ namespace EasyBim.RhinoInside.Interop
             new Dictionary<string, StubElement>(StringComparer.Ordinal);
         readonly List<StubTransaction> transactions = new List<StubTransaction>();
         readonly HashSet<string> selection = new HashSet<string>(StringComparer.Ordinal);
+        readonly List<EasyBimView> views = CreateViews();
+        readonly List<EasyBimLevel> levels = CreateLevels();
+        readonly List<EasyBimGrid> grids = CreateGrids();
+        readonly List<EasyBimElementTypeInfo> types = CreateTypes();
 
         readonly EasyBimDocumentInfo document = new EasyBimDocumentInfo(
             "stub-document",
@@ -180,6 +184,131 @@ namespace EasyBim.RhinoInside.Interop
 
                 return result;
             }
+        }
+
+        public IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo documentInfo)
+        {
+            return new List<EasyBimView>(views);
+        }
+
+        public IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo documentInfo)
+        {
+            return new List<EasyBimLevel>(levels);
+        }
+
+        public IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo documentInfo)
+        {
+            return new List<EasyBimGrid>(grids);
+        }
+
+        public IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo documentInfo)
+        {
+            var names = new List<string>();
+            var counts = new List<int>();
+
+            for (var i = 0; i < types.Count; i++)
+            {
+                var category = types[i].Category;
+                var index = names.IndexOf(category);
+                if (index < 0)
+                {
+                    names.Add(category);
+                    counts.Add(1);
+                }
+                else
+                {
+                    counts[index] = counts[index] + 1;
+                }
+            }
+
+            var result = new List<EasyBimCategory>();
+            for (var i = 0; i < names.Count; i++)
+                result.Add(new EasyBimCategory(names[i], DisciplineOf(names[i]), counts[i]));
+
+            return result;
+        }
+
+        public IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
+            EasyBimDocumentInfo documentInfo,
+            string category)
+        {
+            var result = new List<EasyBimElementTypeInfo>();
+            for (var i = 0; i < types.Count; i++)
+            {
+                if (string.IsNullOrEmpty(category) ||
+                    string.Equals(types[i].Category, category, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(types[i]);
+                }
+            }
+
+            return result;
+        }
+
+        public EasyBimSelectionEditResult SetSelection(
+            EasyBimDocumentInfo documentInfo,
+            IReadOnlyList<EasyBimElementRef> elements,
+            EasyBimSelectionMode mode)
+        {
+            if (documentInfo == null || !documentInfo.IsValid)
+            {
+                return EasyBimSelectionEditResult.Fail(
+                    EasyBimGatewayErrorCode.NoDocument,
+                    "没有有效的 EasyBIM 文档，无法写入选择集。");
+            }
+
+            if (mode != EasyBimSelectionMode.Replace &&
+                mode != EasyBimSelectionMode.Add &&
+                mode != EasyBimSelectionMode.Remove)
+            {
+                return EasyBimSelectionEditResult.Fail(
+                    EasyBimGatewayErrorCode.InvalidArgument,
+                    "未知选择集模式：" + mode + "。可用值：Replace / Add / Remove。");
+            }
+
+            lock (gate)
+            {
+                var matched = new List<string>();
+                var skipped = 0;
+                if (elements != null)
+                {
+                    for (var i = 0; i < elements.Count; i++)
+                    {
+                        var element = elements[i];
+                        if (element == null || !element.IsValid || !elementsContain(element.UniqueId))
+                        {
+                            skipped++;
+                            continue;
+                        }
+
+                        if (!matched.Contains(element.UniqueId))
+                            matched.Add(element.UniqueId);
+                    }
+                }
+
+                if (mode == EasyBimSelectionMode.Replace)
+                    selection.Clear();
+
+                for (var i = 0; i < matched.Count; i++)
+                {
+                    if (mode == EasyBimSelectionMode.Remove)
+                        selection.Remove(matched[i]);
+                    else
+                        selection.Add(matched[i]);
+                }
+
+                var message = "选择集模式 " + mode + " 完成，当前 " + selection.Count + " 个构件";
+                if (skipped > 0)
+                    message += "；跳过 " + skipped + " 个不存在/无效的 UniqueId";
+                message += "。";
+
+                return EasyBimSelectionEditResult.Ok(selection.Count, message);
+            }
+        }
+
+        bool elementsContain(string uniqueId)
+        {
+            return !string.IsNullOrEmpty(uniqueId) && elements.ContainsKey(uniqueId);
         }
 
         public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo documentInfo)
@@ -627,6 +756,83 @@ namespace EasyBim.RhinoInside.Interop
             elements.Clear();
             foreach (var pair in snapshot)
                 elements[pair.Key] = pair.Value.Clone();
+        }
+
+        static List<EasyBimView> CreateViews()
+        {
+            return new List<EasyBimView>
+            {
+                new EasyBimView("view-1f", "1F 平面", "楼层视图", true),
+                new EasyBimView("view-3d", "三维视图", "三维视图", false),
+                new EasyBimView("view-elev", "南立面", "立面视图", false)
+            };
+        }
+
+        static List<EasyBimLevel> CreateLevels()
+        {
+            return new List<EasyBimLevel>
+            {
+                new EasyBimLevel("level-1", "1F", 0),
+                new EasyBimLevel("level-2", "2F", 3600),
+                new EasyBimLevel("level-3", "3F", 7200)
+            };
+        }
+
+        static List<EasyBimGrid> CreateGrids()
+        {
+            return new List<EasyBimGrid>
+            {
+                new EasyBimGrid("1", GridCurve(0, 0, 0, 12000)),
+                new EasyBimGrid("2", GridCurve(6000, 0, 6000, 12000)),
+                new EasyBimGrid("A", GridCurve(0, 0, 12000, 0)),
+                new EasyBimGrid("B", GridCurve(0, 4000, 12000, 4000))
+            };
+        }
+
+        static EasyBimCurveData GridCurve(double x1, double y1, double x2, double y2)
+        {
+            return new EasyBimCurveData(
+                new[]
+                {
+                    new EasyBimPoint3d(x1, y1, 0),
+                    new EasyBimPoint3d(x2, y2, 0)
+                },
+                false);
+        }
+
+        static List<EasyBimElementTypeInfo> CreateTypes()
+        {
+            return new List<EasyBimElementTypeInfo>
+            {
+                Type("type-wall-basic", "基本墙", "墙体", "厚度", "200"),
+                Type("type-wall-shear", "剪力墙", "墙体", "厚度", "300"),
+                Type("type-door-single", "单开门", "门窗", "宽度", "900"),
+                Type("type-window-sliding", "推拉窗", "门窗", "宽度", "1500"),
+                Type("type-beam-concrete", "混凝土梁", "梁", "截面", "300x600"),
+                Type("type-column-concrete", "混凝土柱", "柱", "截面", "500x500")
+            };
+        }
+
+        static EasyBimElementTypeInfo Type(
+            string id,
+            string name,
+            string category,
+            string parameterKey,
+            string parameterValue)
+        {
+            return new EasyBimElementTypeInfo(
+                id,
+                name,
+                category,
+                new[] { new EasyBimParameter(parameterKey, parameterValue) });
+        }
+
+        static string DisciplineOf(string category)
+        {
+            return string.Equals(category, "梁", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(category, "柱", StringComparison.OrdinalIgnoreCase)
+                ? "结构"
+                : "建筑";
         }
 
         sealed class StubElement

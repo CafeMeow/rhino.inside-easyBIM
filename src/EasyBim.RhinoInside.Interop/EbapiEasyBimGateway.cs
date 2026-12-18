@@ -117,6 +117,54 @@ namespace EasyBim.RhinoInside.Interop
                 "选择集读取尚未实现。[待确认] 需确认 UserInterface.GetSelectedElements() 在 GH 求解线程上的可调用性与返回类型。");
         }
 
+        public IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo document)
+        {
+            throw NotImplemented(
+                "视图读取尚未实现。[待确认] 公开签名为 Document.GetViews(ViewFilter)，" +
+                "但 View 的 UniqueId/Name/ViewType/活动状态字段未在公开资料中给出，需反射核对这些属性。");
+        }
+
+        public IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo document)
+        {
+            throw NotImplemented(
+                "标高读取尚未实现。[待确认] 公开能力清单没有独立 Level 枚举条目；" +
+                "可能需从 GuiDB.Level 或楼层视图 TopLevel/BotLevel 推导，需真机确认数据来源与单位。");
+        }
+
+        public IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo document)
+        {
+            throw NotImplemented(
+                "轴网读取尚未实现。[待确认] 公开能力清单没有独立轴网枚举条目；" +
+                "需确认 GuiDB 轴网类型、名称与轴线几何的读取方式。");
+        }
+
+        public IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo document)
+        {
+            throw NotImplemented(
+                "类别读取尚未实现。[待确认] 公开资料没有独立类别实体；" +
+                "需确认 DbElementType 的类别字段，或按 ClassName/ClassCName 归并的稳定规则。");
+        }
+
+        public IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
+            EasyBimDocumentInfo document,
+            string category)
+        {
+            throw NotImplemented(
+                "类型读取尚未实现。[待确认] 公开签名为 GetAllElementTypes() / GetElementTypes(Type)，" +
+                "但 DbElementType 的 UniqueId/显示名/类别/默认参数字段未在公开资料中给出。");
+        }
+
+        public EasyBimSelectionEditResult SetSelection(
+            EasyBimDocumentInfo document,
+            IReadOnlyList<EasyBimElementRef> elements,
+            EasyBimSelectionMode mode)
+        {
+            return EasyBimSelectionEditResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "选择集写入尚未实现。[待确认] 公开签名为 ClearSelection() / AddToSelection(DbElement) / " +
+                "AddToSelection(List<DbElement>)；Remove 需读取当前选择后 Clear + 重新 Add，需真机确认防回环与 UI 线程要求。");
+        }
+
         public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document)
         {
             throw NotImplemented(

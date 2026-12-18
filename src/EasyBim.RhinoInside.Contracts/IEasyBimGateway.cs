@@ -53,6 +53,40 @@ namespace EasyBim.RhinoInside.Contracts
         /// <summary>读取当前选择集（EBC.UI.SELECTION）；空选择返回空列表。</summary>
         IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document);
 
+        /// <summary>读取视图列表（EBC.DOC.VIEW_LIST）。</summary>
+        IReadOnlyList<EasyBimView> GetViews(EasyBimDocumentInfo document);
+
+        /// <summary>
+        /// 读取标高列表。[待确认] 公开能力清单没有独立 Level 枚举，
+        /// 可能需从楼层视图 TopLevel/BotLevel 或 GuiDB.Level 推导。
+        /// </summary>
+        IReadOnlyList<EasyBimLevel> GetLevels(EasyBimDocumentInfo document);
+
+        /// <summary>读取轴网列表。[待确认] 公开能力清单没有独立轴网枚举条目。</summary>
+        IReadOnlyList<EasyBimGrid> GetGrids(EasyBimDocumentInfo document);
+
+        /// <summary>
+        /// 读取类别列表。公开资料没有独立类别实体，当前由图元类型/类名归并，
+        /// [待确认] ClassName/ClassCName 与类别的稳定映射。
+        /// </summary>
+        IReadOnlyList<EasyBimCategory> GetCategories(EasyBimDocumentInfo document);
+
+        /// <summary>按类别读取图元类型（EBC.DOC.ELEMENT_TYPES）；category 为空表示全部。</summary>
+        IReadOnlyList<EasyBimElementTypeInfo> GetElementTypes(
+            EasyBimDocumentInfo document,
+            string category);
+
+        /// <summary>
+        /// 写入选择集（EBC.UI.SELECTION）。
+        /// Replace = ClearSelection + AddToSelection；Add = AddToSelection；
+        /// Remove 公开 API 未提供，适配器需读取当前选择后重建（[待确认]）。
+        /// 必须在 EasyBIM 宿主主线程调用。
+        /// </summary>
+        EasyBimSelectionEditResult SetSelection(
+            EasyBimDocumentInfo document,
+            IReadOnlyList<EasyBimElementRef> elements,
+            EasyBimSelectionMode mode);
+
         /// <summary>
         /// 开始事务（EBC.TXN.SCOPE / EBC.TXN.PUSH）。
         /// 必须在 EasyBIM 宿主主线程调用；返回的事务对象由调用方 Commit/Rollback。

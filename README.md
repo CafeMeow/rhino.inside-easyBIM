@@ -2,14 +2,15 @@
 
 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
 
-当前阶段：**GH EasyBIM 组件（第一批只读 + 第二批写回）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
+当前阶段：**GH EasyBIM 组件（三批共 20 个）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
 
 已完成：
 
 - **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
 - **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
 - **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
-- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚；Stub 内存网关提供 `--write-smoke` 验证。
+- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚。
+- **GH EasyBIM 组件（第三批 RIR 上下文）**：6 个上下文组件（Views / Levels / Grids / Categories / Types / Selection Set），补齐 RIR 风格的视图、标高、轴网、类别、类型与选择集入口。
 
 ## M0 目标
 
@@ -34,7 +35,7 @@ src/
   EasyBim.RhinoInside.Contracts/    GH 组件与宿主之间的不可变 DTO、IEasyBimGateway、错误码
   EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub 内存网关 + EbapiEasyBimGateway 骨架）
   EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
-  EasyBim.RhinoInside.Grasshopper.EasyBim/  14 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回）
+  EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回 + 6 上下文）
   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
@@ -106,7 +107,8 @@ GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关
 - 在 GH 中搜索 `EasyBIM` 分类，使用 `EasyBIM Document` / `EasyBIM Query Elements` / `EasyBIM Selection` 取数；
 - 典型连线：`Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；
 - 写回连线：`EasyBIM Transaction → Add / Set Parameter / Delete / Transform`；事务组件实验性，不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
-- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke`；
+- 上下文连线：`EasyBIM Document → Views / Levels / Grids / Categories`，`Categories → Types`，`Query Elements / Selection → Selection Set`；
+- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke` / `--context-smoke`；
 - 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
 
 GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。

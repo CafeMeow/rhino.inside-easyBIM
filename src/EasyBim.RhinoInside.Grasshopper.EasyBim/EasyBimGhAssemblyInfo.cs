@@ -21,7 +21,7 @@ namespace EasyBim.RhinoInside.Grasshopper.EasyBim
 
         public override string Description
         {
-            get { return "EasyBIM GH 组件：文档/图层/查询/身份/参数/几何/选择集读取，以及事务、创建、写参数、删除、变换与 Brep→Mesh。"; }
+            get { return "EasyBIM GH 组件：文档/图层/查询/身份/参数/几何/选择集/视图/标高/轴网/类别/类型读取，以及事务、创建、写参数、删除、变换与 Brep→Mesh。"; }
         }
 
         public override Guid Id
