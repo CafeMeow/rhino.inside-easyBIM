@@ -13,6 +13,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Addin",
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.RhinoPlugin", "src\EasyBim.RhinoInside.RhinoPlugin\EasyBim.RhinoInside.RhinoPlugin.csproj", "{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.ReflectionDump", "tools\EasyBim.ReflectionDump\EasyBim.ReflectionDump.csproj", "{967C7DB5-C57E-4659-90B8-C8279C2848A8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -39,6 +41,10 @@ Global
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Debug|x64.Build.0 = Debug|x64
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.ActiveCfg = Release|x64
 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.Build.0 = Release|x64
+		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Debug|x64.Build.0 = Debug|Any CPU
+		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.ActiveCfg = Release|Any CPU
+		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
