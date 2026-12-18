@@ -2,12 +2,13 @@
 
 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
 
-当前阶段：**GH Player 可行性验证（代码与 Linux 编译校验完成，Windows 运行时未验证）**。
+当前阶段：**GH EasyBIM 组件（第一批只读）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
 
 已完成：
 
 - **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
 - **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
+- **GH EasyBIM 组件**：8 个只读 Grasshopper 组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦；真实适配器为骨架，`[待确认]` 项见文档。
 
 ## M0 目标
 
@@ -29,7 +30,10 @@ new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
 ```text
 src/
   EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志、宿主窗口
-  EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、示例生成
+  EasyBim.RhinoInside.Contracts/    GH 组件与宿主之间的不可变 DTO、IEasyBimGateway、错误码
+  EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub + EbapiEasyBimGateway 骨架）
+  EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
+  EasyBim.RhinoInside.Grasshopper.EasyBim/  8 个只读 EasyBIM GH 组件（.gha）
   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
@@ -48,6 +52,7 @@ samples/
 docs/
   M0-手动验证.md                     M0 的 Windows 手动验证步骤、判定标准、排障
   GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
+  GH-EasyBIM-Components.md           EasyBIM GH 组件清单、典型连线、Windows 验证与 [待确认] 项
 ```
 
 ## 构建
@@ -92,6 +97,14 @@ GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。关键入口：
 ```
 
 - 独立 Rhino 8：`EasyBimRunGhDefinition`（输入 `.ghx` 路径）。
+
+GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关键入口：
+
+- 构建产物：`bin\<Configuration>\R<7|8>\EasyBim.RhinoInside.Grasshopper.EasyBim.gha`；
+- 把 `.gha` 与同目录的 `EasyBim.RhinoInside.*.dll` 放入 Grasshopper `Libraries` 目录；
+- 在 GH 中搜索 `EasyBIM` 分类，使用 `EasyBIM Document` / `EasyBIM Query Elements` / `EasyBIM Selection` 取数；
+- 典型连线：`Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；
+- 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读取；EasyBIM 调用不可用时会给出可操作 RuntimeError，不静默返回空。
 
 GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
 

@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+
+namespace EasyBim.RhinoInside.Contracts
+{
+    /// <summary>
+    /// EasyBIM 只读网关。GH 组件只允许依赖本接口，禁止直接引用 EBAPI / GuiDB / EB3D 类型。
+    ///
+    /// 线程约束：实现方必须在 EasyBIM 宿主主线程（Rhino UI 线程，STA）上访问 Document；
+    /// GH 侧通过 GhUiThread 统一调度。实现方不得自行切线程或缓存跨线程的 Document 上下文。
+    /// </summary>
+    public interface IEasyBimGateway
+    {
+        /// <summary>适配器名称，用于日志与报告。</summary>
+        string Name { get; }
+
+        /// <summary>当前是否已连接可用的 EasyBIM API。</summary>
+        bool IsAvailable { get; }
+
+        /// <summary>不可用原因与可操作建议；可用时为空。</summary>
+        string AvailabilityMessage { get; }
+
+        /// <summary>获取当前 EasyBIM 项目文档；没有已打开项目时抛 NoDocument。</summary>
+        EasyBimDocumentInfo GetCurrentDocument();
+
+        /// <summary>读取图层列表（EBC.DOC.LAYER_LIST）。</summary>
+        IReadOnlyList<EasyBimLayer> GetLayers(EasyBimDocumentInfo document);
+
+        /// <summary>
+        /// 查询构件（EBC.DOC.ELEMENT_QUERY）。公开 API 原生只支持视图与二维/三维过滤，
+        /// 类别/图层/类型/参数由适配器二次过滤。
+        /// </summary>
+        IReadOnlyList<EasyBimElementRef> QueryElements(
+            EasyBimDocumentInfo document,
+            EasyBimElementQuery query);
+
+        /// <summary>读取单个构件的身份标识（EBC.ELEM.ELE_IDENTITY）。</summary>
+        EasyBimElementRef GetElementIdentity(
+            EasyBimDocumentInfo document,
+            EasyBimElementRef element);
+
+        /// <summary>读取构件参数（EBC.DOC.ELEMENT_PROPS）。</summary>
+        IReadOnlyList<EasyBimParameter> GetParameters(
+            EasyBimDocumentInfo document,
+            EasyBimElementRef element);
+
+        /// <summary>读取构件几何（EBC.ELEM.ELE_GEOM_REFS / EBC.GEOM.SOLID_MESH）。</summary>
+        EasyBimGeometry GetGeometry(
+            EasyBimDocumentInfo document,
+            EasyBimElementRef element,
+            EasyBimGeometryOptions options);
+
+        /// <summary>读取当前选择集（EBC.UI.SELECTION）；空选择返回空列表。</summary>
+        IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document);
+    }
+
+    public enum EasyBimGatewayErrorCode
+    {
+        /// <summary>API 不可用（未连接 EasyBIM、stub、程序集未加载等）。</summary>
+        Unavailable,
+
+        /// <summary>没有已打开的 EasyBIM 项目文档。</summary>
+        NoDocument,
+
+        /// <summary>没有选择集或选择集为空。</summary>
+        NoSelection,
+
+        /// <summary>按 UniqueId 未找到构件。</summary>
+        NotFound,
+
+        /// <summary>适配器骨架尚未实现，或宿主版本缺少所需能力。</summary>
+        NotImplemented,
+
+        /// <summary>调用 EasyBIM API 失败。</summary>
+        ApiFailure,
+
+        /// <summary>调用方传入的参数不合法。</summary>
+        InvalidArgument
+    }
+
+    /// <summary>
+    /// 网关统一异常。所有实现都必须把宿主异常（包括 EBAPI.Core.ApiException）转换成该类型，
+    /// 避免 GH 组件接触宿主异常类型。
+    /// </summary>
+    public sealed class EasyBimGatewayException : Exception
+    {
+        public EasyBimGatewayException(EasyBimGatewayErrorCode code, string message)
+            : base(message)
+        {
+            Code = code;
+        }
+
+        public EasyBimGatewayException(EasyBimGatewayErrorCode code, string message, Exception innerException)
+            : base(message, innerException)
+        {
+            Code = code;
+        }
+
+        public EasyBimGatewayErrorCode Code { get; }
+    }
+}

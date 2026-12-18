@@ -1,4 +1,4 @@
-
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -16,6 +16,12 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grasshopper", "src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj", "{292B4CAC-EF29-435D-956E-E368C494054A}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.GhHarness", "tools\EasyBim.RhinoInside.GhHarness\EasyBim.RhinoInside.GhHarness.csproj", "{FBD9198D-8692-4121-8779-6ECC9A11A776}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Contracts", "src\EasyBim.RhinoInside.Contracts\EasyBim.RhinoInside.Contracts.csproj", "{2C69F1F2-7DFD-4E34-95FB-F059D0BB65AE}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Interop", "src\EasyBim.RhinoInside.Interop\EasyBim.RhinoInside.Interop.csproj", "{1EDC4CA2-0086-44F3-9E2C-25E3D700D009}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grasshopper.EasyBim", "src\EasyBim.RhinoInside.Grasshopper.EasyBim\EasyBim.RhinoInside.Grasshopper.EasyBim.csproj", "{6CC050DB-EAF9-4CA8-B30F-217E1B0D9FEC}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -51,6 +57,18 @@ Global
 		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Debug|x64.Build.0 = Debug|x64
 		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.ActiveCfg = Release|x64
 		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.Build.0 = Release|x64
+		{2C69F1F2-7DFD-4E34-95FB-F059D0BB65AE}.Debug|x64.ActiveCfg = Debug|x64
+		{2C69F1F2-7DFD-4E34-95FB-F059D0BB65AE}.Debug|x64.Build.0 = Debug|x64
+		{2C69F1F2-7DFD-4E34-95FB-F059D0BB65AE}.Release|x64.ActiveCfg = Release|x64
+		{2C69F1F2-7DFD-4E34-95FB-F059D0BB65AE}.Release|x64.Build.0 = Release|x64
+		{1EDC4CA2-0086-44F3-9E2C-25E3D700D009}.Debug|x64.ActiveCfg = Debug|x64
+		{1EDC4CA2-0086-44F3-9E2C-25E3D700D009}.Debug|x64.Build.0 = Debug|x64
+		{1EDC4CA2-0086-44F3-9E2C-25E3D700D009}.Release|x64.ActiveCfg = Release|x64
+		{1EDC4CA2-0086-44F3-9E2C-25E3D700D009}.Release|x64.Build.0 = Release|x64
+		{6CC050DB-EAF9-4CA8-B30F-217E1B0D9FEC}.Debug|x64.ActiveCfg = Debug|x64
+		{6CC050DB-EAF9-4CA8-B30F-217E1B0D9FEC}.Debug|x64.Build.0 = Debug|x64
+		{6CC050DB-EAF9-4CA8-B30F-217E1B0D9FEC}.Release|x64.ActiveCfg = Release|x64
+		{6CC050DB-EAF9-4CA8-B30F-217E1B0D9FEC}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
