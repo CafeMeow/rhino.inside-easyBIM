@@ -43,7 +43,13 @@ namespace EasyBim.RhinoInside.Interop
             if (EbapiEasyBimGateway.IsEbapiLoaded())
                 return new EbapiEasyBimGateway();
 
-            return new StubEasyBimGateway();
+            // Stub 必须显式启用，避免在真实 EasyBIM 进程里把内存模拟数据当成项目数据。
+            var useStub = string.Equals(
+                Environment.GetEnvironmentVariable("EASYBIM_USE_STUB"),
+                "1",
+                StringComparison.OrdinalIgnoreCase);
+
+            return new StubEasyBimGateway(useStub);
         }
     }
 }

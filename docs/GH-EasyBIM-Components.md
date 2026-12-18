@@ -1,8 +1,8 @@
-# GH EasyBIM 组件（第一批，只读）
+# GH EasyBIM 组件（第一批只读 + 第二批写回）
 
-> 分支：`feat/gh-easybim-components`（从 `feat/gh-player` 切出，未改 `main`）。
-> 范围：8 个只读 Grasshopper 组件 + 构件/文档 Goo + `IEasyBimGateway` 抽象 + Stub 网关 + `EbapiEasyBimGateway` 骨架。
-> 不包含：任何写入 EasyBIM 的操作、EasyBIM API 实现代码改动、`easybim2rhino` 代码复制。
+> 分支：`feat/gh-easybim-components`（第一批，只读）与 `feat/gh-write-components`（第二批，写回）。
+> 范围：14 个 Grasshopper 组件（8 个只读 + 6 个写回）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
+> 不包含：`easybim2rhino` 代码复制；`easybim-api` 实现代码改动；真实网关仍需 Windows 真机按 `[待确认]` 项落地。
 
 ## 1. 签名来源与边界
 
@@ -31,13 +31,19 @@
 | EasyBIM Element Geometry | `EBC.ELEM.ELE_GEOM_REFS` + `EBC.GEOM.SOLID_MESH` |
 | EasyBIM Selection | `EBC.UI.SELECTION` |
 | Brep → Mesh | `PLT.GEOM.BREP_MESH`（M0 已用过） |
+| EasyBIM Transaction | `EBC.TXN.SCOPE` / `EBC.TXN.PUSH`（Commit/Rollback 映射 `[待确认]`） |
+| EasyBIM Element By UniqueId | `EBC.ELEM.ELE_IDENTITY` |
+| EasyBIM Add Element | `EBC.DOC.ELEMENT_ADD` / `EBC.ELEM.CUSTOM_ELEMENT` |
+| EasyBIM Set Parameter | `EBC.DOC.ELEMENT_PROPS`（setter `[待确认]`） |
+| EasyBIM Delete Element | `EBC.DOC.ELEMENT_REMOVE` |
+| EasyBIM Transform Element | `EBC.DOC.ELEMENT_TRANSFORM2D` / `ELEMENT_TRANSFORM3D` |
 
 ## 2. 分层
 
 ```text
 src/
   EasyBim.RhinoInside.Contracts/            不可变 DTO + IEasyBimGateway + 错误码（无宿主引用）
-  EasyBim.RhinoInside.Interop/              StubEasyBimGateway + EbapiEasyBimGateway 骨架 + Provider
+  EasyBim.RhinoInside.Interop/              Stub 内存网关 + EbapiEasyBimGateway 骨架 + Provider
   EasyBim.RhinoInside.Grasshopper/          GhUiThread（复用 GhThreadGuard / 宿主 dispatcher）
   EasyBim.RhinoInside.Grasshopper.EasyBim/  .gha：Goo、Param、8 个组件
 ```
@@ -46,10 +52,11 @@ src/
 
 - GH 组件只引用 `EasyBim.RhinoInside.Contracts` 的 `IEasyBimGateway` 与 DTO，**不引用 EBAPI / GuiDB / EB3D 类型**；
 - `EasyBim.RhinoInside.Interop` 是未来唯一允许 `using EBAPI / GuiDB / EB3D` 的位置；
-- 当前 `EbapiEasyBimGateway` 只是骨架，所有取数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
-- `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → Stub。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关。
+- 当前 `EbapiEasyBimGateway` 只是骨架，所有取数/写数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
+- `StubEasyBimGateway` 维护进程内构件表，支持创建/改参数/删除/变换/按 UniqueId 查找与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
+- `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → 未启用的 Stub（组件报可操作错误）。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关或启用的 Stub。
 
-## 3. 组件清单
+## 3. 组件清单（第一批：只读）
 
 分类统一为 `EasyBIM`；子分类为 `EasyBIM`（`Brep → Mesh` 为 `Geometry`）。
 
@@ -216,13 +223,140 @@ done
 
 ## 9. 已知限制与阻塞项
 
-- **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注，Windows 上 EasyBIM 组件的功能验收被第 8 节第 1 项阻塞；
-- **只读**：本批次没有写入、事务、撤销、图层修改等能力；
+- **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注；第一、二批的 Windows 功能验收都被第 8 节第 1 项（当前 Document 获取）阻塞；
+- **第一批只读、第二批写回**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
+- **事务组件实验性**：GH 求解顺序不保证；不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
+- **跨组件非原子**：自动事务以单个写组件为边界，多个写组件各自提交，不是整批原子操作；
 - **圆弧有损**：曲线暂以离散折线表达，精度依赖 `[待确认]` 第 7 项；
 - **几何有损**：Solid 三角网格 → Brep 为有损转换，Report 会标注失败项；
+- **Stub 必须显式启用**：`EASYBIM_USE_STUB=1` 或 `Register`；默认未启用，避免把内存模拟数据当成真实项目数据；
 - **Stub 不可部署**：`obj/EasyBim.Api.Stub/EBAPI.dll` 只用于 Linux 编译，不能复制到 EasyBIM 插件目录。
 
-## 10. 参考出处
+## 10. 第二批：写回组件
+
+### 10.1 组件清单
+
+| # | 组件名 | NickName | 输入 | 输出 | 事务行为 |
+| --- | --- | --- | --- | --- | --- |
+| 9 | EasyBIM Transaction | `EB Tx` | Document(可选) | Transaction(Goo)、TransactionId、State、Report | 右键 Commit / Rollback / Restart；组件移除或求解异常自动 Rollback |
+| 10 | EasyBIM Element By UniqueId | `EB ById` | Document(可选)、UniqueId | Element(Goo)、Found、Report | 只读查找；未找到给 RuntimeError，不抛裸异常 |
+| 11 | EasyBIM Add Element | `EB Add` | Document(可选)、Transaction(可选)、Category、Type、LayerId、Geometry、Parameters | Element(Goo)、Report | 无事务自动短事务；有事务由外层提交；失败回滚 |
+| 12 | EasyBIM Set Parameter | `EB SetParam` | Document(可选)、Transaction(可选)、Element、Key、Value | Success、Report | 同上 |
+| 13 | EasyBIM Delete Element | `EB Delete` | Document(可选)、Transaction(可选)、Element | Success、Report | 同上 |
+| 14 | EasyBIM Transform Element | `EB Move` | Document(可选)、Transaction(可选)、Element、Transform | Element(Goo)、Success、Report | 同上 |
+
+组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。`.gha` 总计 14 个组件。
+
+写组件的结构化失败约定：
+
+- 网关写方法返回 `EasyBimWriteResult` / `EasyBimElementResult`，包含 `Success`、`Code`、`Message`；
+- GH 组件把失败写成 `Success=false` + Report，并追加红色 RuntimeError，不把裸异常抛给 GH；
+- 失败时回滚当前事务（外层事务也会被回滚），避免部分提交；
+- 组件在 `EasyBimGatewayAccess.Call(...)` 内统一经 `GhUiThread` 调度到 Rhino UI 线程。
+
+### 10.2 事务连线与 GH 求解顺序
+
+推荐连线（事务组件在上游）：
+
+```text
+EasyBIM Document ──Doc──┐
+                        ▼
+              EasyBIM Transaction ──Transaction──┐
+                                                ▼
+EasyBIM Query Elements ──Element──► EasyBIM Set Parameter / Delete Element / Transform Element
+                                                ▲
+EasyBIM Add Element ──Element───────────────────┘
+```
+
+约束：
+
+- **GH 求解顺序不保证**。`EasyBIM Transaction` 必须放在写组件的上游或同一分支；若事务组件在写组件之后求解，写组件拿到的可能是上一轮的事务，甚至为空。
+- 如果连线不可靠，**断开 Transaction 输入**：每个写组件自动开一个短事务，成功提交、失败回滚。这是当前最可靠的模式。
+- `EasyBIM Transaction` 标记为**实验性**；它依赖 GH 数据流顺序，不能保证在所有画布结构下正确。
+- 事务不能随 `.ghx` 保存；重新打开后 Transaction Goo 无效，必须重新求解事务组件。
+- 一个事务内任一写失败即回滚整个事务；事务被回滚后，后续写组件会收到“事务已结束”的结构化错误。若由写失败触发回滚，重新求解事务组件会自动开始新事务；若用户右键 Commit/Rollback，则需右键 Restart 才会开始新事务。
+
+回滚行为：
+
+| 场景 | 行为 |
+| --- | --- |
+| 未接 Transaction，写成功 | 自动事务 Commit |
+| 未接 Transaction，写失败 | 自动事务 Rollback，Success=false + Report |
+| 接 Transaction，写成功 | 不提交，由外层 Commit |
+| 接 Transaction，写失败 | 回滚外层事务，Success=false + Report |
+| 事务组件右键 Commit | 提交当前事务；不再自动开始，需右键 Restart 开始新事务 |
+| 事务组件右键 Rollback | 回滚当前事务；不再自动开始，需右键 Restart 开始新事务 |
+| 事务组件被移除 / 求解异常 | 自动 Rollback |
+
+自动事务的边界是“单个写组件”。多个写组件都不接事务时，**每个组件各自提交**，跨组件不是原子操作；需要整批原子性时必须使用事务组件（并接受其实验性限制）。
+
+### 10.3 Stub 内存网关与 `--write-smoke`
+
+`StubEasyBimGateway` 维护进程内构件表，支持：
+
+- 创建构件（`CreateElement`）；
+- 改参数（`SetParameter`）与参数读回；
+- 删除（`DeleteElement`）；
+- 4×4 变换（`TransformElement`）；
+- 按 UniqueId 查找（`FindElementByUniqueId`）；
+- 事务快照：`BeginTransaction` 时保存快照，`Rollback` 恢复，`Commit` 丢弃快照；
+- 选择集与图层的固定模拟数据；
+- `ResetForTesting` / `SetSelectionForTesting` 测试辅助。
+
+启用方式：
+
+- 显式注册：`EasyBimGatewayProvider.Register(new StubEasyBimGateway())`；
+- 或环境变量 `EASYBIM_USE_STUB=1`（Provider 默认创建启用状态的 Stub）；
+- 默认（未设置、未注册）Stub 为**未启用**，组件会报可操作错误，避免模拟数据被误认为真实项目数据。
+
+`Stub` 的文档标题固定为 `Stub 内存项目（非 EasyBIM 数据）`，EasyBIM Document 组件会直接显示该标记。
+
+Harness：
+
+```powershell
+# net48 Windows：不启动 Rhino / Grasshopper，只验证写回与事务
+.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --write-smoke
+```
+
+Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/Interop 源码编译 net8 驱动运行，结果见第 10.5 节。
+
+### 10.4 Windows 验证步骤（写回）
+
+1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 14 个组件全部出现。
+2. **按 UniqueId 查找**：先用 `EasyBIM Query Elements` 拿一个真实 UniqueId，再用 `EasyBIM Element By UniqueId` 回查；不存在时确认红色 RuntimeError。
+3. **自动事务创建**：`EasyBIM Add Element` 不接 Transaction，Category/Type/Geometry/Parameters 填好；确认 Success 且 EasyBIM 项目中出现新构件。
+4. **外层事务创建**：`EasyBIM Transaction` → `EasyBIM Add Element` 的 Transaction 输入；右键 Commit 前确认 EasyBIM 项目**没有**新构件，Commit 后出现；Rollback 后不出现。
+5. **改参数**：`EasyBIM Set Parameter` 写 `编号`；用 EasyBIM 属性栏与 `EasyBIM Element Parameters` 读回，值一致。
+6. **失败回滚**：在事务内先 Add 一个构件，再对不存在的 UniqueId 执行 Set Parameter（可用 `EasyBIM Element By UniqueId` 先拿到已删除构件）；确认失败后 Add 的构件也不存在。
+7. **删除**：`EasyBIM Delete Element` 不接事务，确认构件从 EasyBIM 消失；再次删除同一构件应返回结构化 NotFound，不是静默成功。
+8. **变换**：`EasyBIM Transform Element` 接 `Move`（例如 X+1000），确认 EasyBIM 中构件位置变化、UniqueId 不变。
+9. **几何创建**：分别用 Brep、Mesh、Curve、Point 作为 Geometry；确认 Report 中的几何降级项与 EasyBIM 实际对象一致。
+10. **求解顺序**：故意把 `EasyBIM Transaction` 放到写组件下游，或断开事务输入，确认写组件自动短事务仍可工作；记录该行为符合 10.2 的约束。
+11. **重复求解**：同一 `.ghx` 连续 Recompute 20 次，确认无事务泄漏（Commit/Rollback 次数成对）、无句柄增长、结果稳定。
+12. **Undo/Redo**：一次写操作后，EasyBIM 撤销一次应回到初值；若与 Rhino Undo 记录不匹配，记录 `[待确认]` 第 13 项。
+
+### 10.5 `[待确认]` 清单（写回新增）
+
+| # | 项 | 影响 | 探针/处理 |
+| --- | --- | --- | --- |
+| 13 | `GuiDB.Transaction` 的 Commit/Rollback 对应关系 | 事务组件与写组件回滚 | 公开签名只有 `#ctor(string)` / `Dispose`（Dispose 提交）与 `TransManager.StartTransaction/EndTransaction`；真机确认“回滚”是不 Dispose 还是 `ClearCurTran` |
+| 14 | `Document.AddElement(DbElement, View)` 的 DbElement 子类构造 | Add Element | 用自定义 `ApiElement` 子类 + 最小字段试写；确认视图解析、图层、参数写入顺序 |
+| 15 | `GetElementProperties` setter / CustomParam 写入 | Set Parameter | 反射 `DbElement.CustomParam` 与 `GetElementProperties`；确认键名大小写与持久化 |
+| 16 | `RemoveElement(DbElement)` 的实例获取 | Delete Element | 按 UniqueId 查找到 DbElement 后删除；确认事务与撤销行为 |
+| 17 | 4×4 矩阵 → `MoveElements` / `RotateElements` / `MirrorElements` / 3D 变换 | Transform Element | 2D 角度为度、3D 为弧度；确认非平移矩阵的拆分与 `ActivateType` 重算范围 |
+| 18 | 创建几何的落点 | Add Element | `Document.AddElement` 需要 DbElement；确认是写 `ConPts/Lines` 还是 `_solid`，以及 Mesh 索引格式 |
+| 19 | Rhino UndoRecord 与 EasyBIM Transaction 配对 | 撤销一致性 | 一次写操作 = 一条 Rhino Undo + 一条 EasyBIM 事务；验证失败时两者都丢弃 |
+| 20 | GH 求解顺序与事务生命周期 | 事务组件 | 在三种画布结构（事务上游/下游/断开）下重复求解，记录 Transaction Goo 的有效性 |
+| 21 | Stub 与真实 UniqueId 的形态 | 迁移测试 | Stub 使用 `stub-el-0001`；真实 UniqueId 可能含分隔符/大小写差异，按字符串精确匹配 |
+
+### 10.6 本批次构建与 Stub 测试结果
+
+- 四腿 `Debug/Release × R8/R7` 构建 0 error；
+- `.gha` 包含 14 个组件；
+- `--write-smoke` 的 Linux net8 驱动结果：**32/32 通过**，覆盖创建、查询、改参数、读回、变换、删除、失败路径、事务回滚、部分失败无残留、重复提交与已结束事务写入；
+- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
+
+## 11. 参考出处
 
 - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
 - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；

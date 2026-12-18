@@ -44,6 +44,12 @@ namespace EasyBim.RhinoInside.GhHarness
 
         static int Run(string[] args)
         {
+            if (Array.IndexOf(args, "--write-smoke") >= 0)
+            {
+                // 不启动 RhinoCore / Grasshopper：只验证 Stub 网关的写回与事务语义。
+                return WriteSmoke.Run();
+            }
+
             var iterations = DefaultIterations;
             var bake = false;
             var loadExternalLibraries = true;

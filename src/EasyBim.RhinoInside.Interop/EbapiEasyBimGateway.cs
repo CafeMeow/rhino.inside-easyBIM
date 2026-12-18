@@ -117,6 +117,65 @@ namespace EasyBim.RhinoInside.Interop
                 "选择集读取尚未实现。[待确认] 需确认 UserInterface.GetSelectedElements() 在 GH 求解线程上的可调用性与返回类型。");
         }
 
+        public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document)
+        {
+            throw NotImplemented(
+                "事务尚未实现。[待确认] 公开签名为 GuiDB.Transaction.#ctor(string) / Dispose（Dispose 提交）、" +
+                "TransManager.StartTransaction/EndTransaction；需真机确认 Commit 与 Rollback 的对应调用组合。");
+        }
+
+        public EasyBimElementResult FindElementByUniqueId(EasyBimDocumentInfo document, string uniqueId)
+        {
+            return EasyBimElementResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "按 UniqueId 查找尚未实现。[待确认] 需确认 Document 是否提供按 UniqueId 直接检索的公开方法，或只能遍历 GetElements。");
+        }
+
+        public EasyBimElementResult CreateElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementDraft draft)
+        {
+            return EasyBimElementResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "创建构件尚未实现。[待确认] 需确认 Document.AddElement(DbElement, View) 的 DbElement 子类构造、" +
+                "视图解析、图层与参数写入顺序；必须在 GuiDB.Transaction 内执行。");
+        }
+
+        public EasyBimWriteResult SetParameter(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element,
+            string key,
+            string value)
+        {
+            return EasyBimWriteResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "写参数尚未实现。[待确认] 公开资料只提到 GetElementProperties 字典，未给出 setter / CustomParam 写入签名。");
+        }
+
+        public EasyBimWriteResult DeleteElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element)
+        {
+            return EasyBimWriteResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "删除构件尚未实现。[待确认] 需确认 Document.RemoveElement(DbElement) 的实例获取方式与事务/撤销行为。");
+        }
+
+        public EasyBimElementResult TransformElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element,
+            EasyBimTransform transform)
+        {
+            return EasyBimElementResult.Fail(
+                EasyBimGatewayErrorCode.NotImplemented,
+                "变换构件尚未实现。[待确认] 2D 用 MoveElements/RotateElements/MirrorElements（角度为度），" +
+                "3D 用 Element_TRANSFORM3D；需确认 4×4 矩阵到 EasyBIM 原生变换的映射，以及重算范围 ActivateType。");
+        }
+
         static EasyBimGatewayException NotImplemented(string message)
         {
             return new EasyBimGatewayException(EasyBimGatewayErrorCode.NotImplemented, message);

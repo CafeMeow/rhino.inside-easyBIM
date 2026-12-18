@@ -52,10 +52,52 @@ namespace EasyBim.RhinoInside.Contracts
 
         /// <summary>读取当前选择集（EBC.UI.SELECTION）；空选择返回空列表。</summary>
         IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document);
+
+        /// <summary>
+        /// 开始事务（EBC.TXN.SCOPE / EBC.TXN.PUSH）。
+        /// 必须在 EasyBIM 宿主主线程调用；返回的事务对象由调用方 Commit/Rollback。
+        /// </summary>
+        IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document);
+
+        /// <summary>按 UniqueId 查找构件（EBC.ELEM.ELE_IDENTITY）。未找到返回 NotFound，不抛异常。</summary>
+        EasyBimElementResult FindElementByUniqueId(EasyBimDocumentInfo document, string uniqueId);
+
+        /// <summary>
+        /// 创建构件（EBC.DOC.ELEMENT_ADD / EBC.ELEM.CUSTOM_ELEMENT）。
+        /// 必须在事务内执行；失败返回结构化错误码，不抛裸异常。
+        /// </summary>
+        EasyBimElementResult CreateElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementDraft draft);
+
+        /// <summary>写构件参数（EBC.DOC.ELEMENT_PROPS）。必须在事务内执行。</summary>
+        EasyBimWriteResult SetParameter(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element,
+            string key,
+            string value);
+
+        /// <summary>删除构件（EBC.DOC.ELEMENT_REMOVE）。必须在事务内执行。</summary>
+        EasyBimWriteResult DeleteElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element);
+
+        /// <summary>变换构件（EBC.DOC.ELEMENT_TRANSFORM2D / 3D）。必须在事务内执行。</summary>
+        EasyBimElementResult TransformElement(
+            EasyBimDocumentInfo document,
+            IEasyBimTransaction transaction,
+            EasyBimElementRef element,
+            EasyBimTransform transform);
     }
 
     public enum EasyBimGatewayErrorCode
     {
+        /// <summary>成功（仅用于结构化结果）。</summary>
+        None,
+
         /// <summary>API 不可用（未连接 EasyBIM、stub、程序集未加载等）。</summary>
         Unavailable,
 
