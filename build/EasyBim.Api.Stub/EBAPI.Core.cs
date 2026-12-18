@@ -1,7 +1,7 @@
 // 编译占位：签名与 gitee.com/eb-worker/easybim-api 示例保持一致，仅用于无 EasyBIM 环境的编译校验。
 using System.Collections.Generic;
-using EBAPI.Enums;
 using Fluent;
+using GuiDB;
 
 namespace EBAPI.Core
 {

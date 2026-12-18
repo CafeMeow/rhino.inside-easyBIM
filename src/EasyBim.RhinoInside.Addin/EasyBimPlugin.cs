@@ -2,9 +2,9 @@ using System;
 using System.IO;
 using System.Reflection;
 using EBAPI.Core;
-using EBAPI.Enums;
 using EasyBim.RhinoInside.Core;
 using Fluent;
+using GuiDB;
 
 namespace EasyBim.RhinoInside.Addin
 {
