@@ -38,6 +38,7 @@ src/
   EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
   EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回 + 6 上下文）
   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
+  EasyBim.RhinoInside.Viewport/    WPF Rhino 视口面板（HwndHost + RhinoView.Handle，spike）
   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
 tools/
@@ -57,6 +58,7 @@ docs/
   GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
   GH-EasyBIM-Components.md           EasyBIM GH 组件清单、典型连线、Windows 验证与 [待确认] 项
   GH-Workflow.md                     GH 工作流目录、workflow.json、运行入口、Stub/真实网关与排错
+  视口面板-spike.md                 Rhino 视口嵌入调研、代码结构、Windows 验证步骤与风险
 ```
 
 ## 构建
@@ -86,6 +88,7 @@ $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
 M0：见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
 
 - EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
+- EasyBIM：`Rhino.Inside` 选项卡 → `Rhino 视口面板`（视口 spike，见 [视口面板 spike](docs/视口面板-spike.md)）。
 - 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
 
 GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。关键入口：

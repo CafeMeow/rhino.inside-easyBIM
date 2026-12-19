@@ -19,7 +19,20 @@ namespace EasyBim.RhinoInside.Core
             get { return started; }
         }
 
+        /// <summary>RhinoCore 释放前触发（在 Rhino UI 线程上）。视口面板用它提前关闭自身窗口。</summary>
+        public static event EventHandler Stopping;
+
+        /// <summary>RhinoCore 已释放后触发（在 Rhino UI 线程上）。</summary>
+        public static event EventHandler Stopped;
+
         public static RhinoHostStartResult Start(IntPtr hostWindowHandle)
+        {
+            // RhinoCore 必须在最终成为 Rhino UI 线程的那个线程上创建；
+            // 调用方可能来自 EasyBIM 主 UI 线程或后台线程，这里统一编组。
+            return RhinoUiThread.Invoke(() => StartOnUiThread(hostWindowHandle));
+        }
+
+        static RhinoHostStartResult StartOnUiThread(IntPtr hostWindowHandle)
         {
             lock (Gate)
             {
@@ -73,10 +86,19 @@ namespace EasyBim.RhinoInside.Core
 
         public static void Stop()
         {
+            // 退出路径可能在 EasyBIM 主 UI 线程上；给编组加超时，避免 RhinoCore.Dispose
+            // 反向等待宿主消息循环时无限阻塞退出。
+            RhinoUiThread.TryInvoke(StopOnUiThread, TimeSpan.FromSeconds(30));
+        }
+
+        static void StopOnUiThread()
+        {
             lock (Gate)
             {
                 if (!started)
                     return;
+
+                RaiseEvent(Stopping);
 
                 try
                 {
@@ -90,7 +112,23 @@ namespace EasyBim.RhinoInside.Core
                 finally
                 {
                     started = false;
+                    RaiseEvent(Stopped);
                 }
+            }
+        }
+
+        static void RaiseEvent(EventHandler handler)
+        {
+            if (handler == null)
+                return;
+
+            try
+            {
+                handler(null, EventArgs.Empty);
+            }
+            catch (Exception exception)
+            {
+                EasyBimLog.WriteException("RhinoHost.Event", exception);
             }
         }
 
