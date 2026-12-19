@@ -1,0 +1,163 @@
+name: release
+
+# 手动或打 tag 触发：Release / Rhino 8 单腿构建，打包 .rhp + .gha + 依赖并上传 artifact。
+# 不发布到 yak / NuGet；`.yak` 打包仍是未开始项（见 docs/RIR-Feature-Map.md）。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（留空则使用 tag 名，手动触发时默认 0.0.0-dev）"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  package:
+    name: Release / R8
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore
+        run: dotnet restore RhinoInsideEasyBim.sln
+
+      - name: Build (Release, Rhino 8)
+        run: >
+          dotnet build RhinoInsideEasyBim.sln
+          -c Release
+          -p:Platform=x64
+          -p:RhinoVersion=8
+          --no-restore
+          --nologo
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.version }}"
+          if (-not $version) {
+            if ("${{ github.ref_type }}" -eq "tag") { $version = "${{ github.ref_name }}" }
+          }
+          if (-not $version) { $version = "0.0.0-dev" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "版本: $version"
+
+      - name: Stage package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "${{ steps.version.outputs.value }}"
+          $bin = Join-Path "bin" (Join-Path "Release" "R8")
+          $toolDir = Join-Path "bin" (Join-Path "Release" "tools")
+          $stage = Join-Path "dist" "RhinoInsideEasyBIM-$version"
+
+          # 产物完整性 + 禁止复制的宿主程序集（与 ci.yml 同一口径）。
+          $required = @(
+            (Join-Path $bin "EasyBim.RhinoInside.RhinoPlugin.rhp"),
+            (Join-Path $bin "EasyBim.RhinoInside.Grasshopper.EasyBim.gha"),
+            (Join-Path $bin "EasyBim.RhinoInside.Viewport.dll"),
+            (Join-Path $bin "EasyBim.RhinoInside.Addin.dll"),
+            (Join-Path $toolDir "EasyBim.ReflectionDump.exe")
+          )
+          $missing = @($required | Where-Object { -not (Test-Path $_) })
+          if ($missing.Count -gt 0) { throw "缺少产物: $($missing -join ', ')" }
+
+          foreach ($name in @("RhinoCommon.dll", "Grasshopper.dll", "GH_IO.dll", "EBAPI.dll")) {
+            $leaked = @(Get-ChildItem -Path "bin" -Recurse -File -Filter $name)
+            if ($leaked.Count -gt 0) {
+              throw "产物包含禁止复制的程序集: $($leaked.FullName -join ', ')"
+            }
+          }
+
+          function Copy-Artifact([string]$source, [string]$target) {
+            if (-not (Test-Path $source)) { throw "缺少待打包文件: $source" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item $source $target -Force
+          }
+
+          # 1) EasyBIM 插件：Ribbon 入口 + 命令 + 视口 + 独立 .rhp + Rhino.Inside resolver。
+          foreach ($file in @(
+            "EasyBim.RhinoInside.Addin.dll",
+            "EasyBim.RhinoInside.Commands.dll",
+            "EasyBim.RhinoInside.Core.dll",
+            "EasyBim.RhinoInside.Contracts.dll",
+            "EasyBim.RhinoInside.Interop.dll",
+            "EasyBim.RhinoInside.Grasshopper.dll",
+            "EasyBim.RhinoInside.Viewport.dll",
+            "EasyBim.RhinoInside.RhinoPlugin.rhp",
+            "Rhino.Inside.dll")) {
+            Copy-Artifact (Join-Path $bin $file) (Join-Path $stage "EasyBIM/$file")
+          }
+
+          # 2) GH 组件库：.gha 与它依赖的 EasyBim.RhinoInside.* 程序集放在同一目录。
+          foreach ($file in @(
+            "EasyBim.RhinoInside.Grasshopper.EasyBim.gha",
+            "EasyBim.RhinoInside.Contracts.dll",
+            "EasyBim.RhinoInside.Interop.dll",
+            "EasyBim.RhinoInside.Core.dll",
+            "EasyBim.RhinoInside.Grasshopper.dll")) {
+            Copy-Artifact (Join-Path $bin $file) (Join-Path $stage "Grasshopper/Rhino8/$file")
+          }
+
+          # 3) 反射导出工具（在已安装 EasyBIM 的机器上导出真实 API）。
+          foreach ($file in @("EasyBim.ReflectionDump.exe", "EasyBim.ReflectionDump.exe.config")) {
+            Copy-Artifact (Join-Path $toolDir $file) (Join-Path $stage "tools/$file")
+          }
+
+          # 4) 许可与说明。
+          Copy-Artifact "LICENSE" (Join-Path $stage "LICENSE")
+          Copy-Artifact "README.md" (Join-Path $stage "README.md")
+
+          Set-Content -Path (Join-Path $stage "VERSION.txt") -Value $version -Encoding UTF8
+          Write-Host "打包目录: $stage"
+
+      - name: Create zip
+        id: package
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.value }}"
+          $zip = "dist/RhinoInsideEasyBIM-$version-R8.zip"
+          Compress-Archive -Path "dist/RhinoInsideEasyBIM-$version" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Host "产物: $zip"
+          Write-Host "SHA256: $hash"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RhinoInsideEasyBIM-${{ steps.version.outputs.value }}-R8
+          path: |
+            ${{ steps.package.outputs.zip }}
+            dist/RhinoInsideEasyBIM-${{ steps.version.outputs.value }}/VERSION.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          $lines = @(
+            "### Release ${{ steps.version.outputs.value }}",
+            "- 构建腿：Release / x64 / Rhino 8",
+            "- 产物：${{ steps.package.outputs.zip }}",
+            "- SHA256：${{ steps.package.outputs.sha256 }}",
+            "- 未打包：.yak / .rhi（尚未实现）"
+          )
+          $lines -join "`n" >> $env:GITHUB_STEP_SUMMARY

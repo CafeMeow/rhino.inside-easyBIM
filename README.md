@@ -1,130 +1,147 @@
 # rhino.inside-easyBIM
 
-在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
+在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并把 Rhino / Grasshopper 与 BIM 工作流衔接起来。
 
-当前阶段：**M0 已在真实 EasyBIM 宿主内验证通过（2026-12-18，EasyBIM 2025-3.73 + Rhino 8.37，正式 Ribbon 入口完成 Brep→Mesh：6 Mesh / 24 顶点 / 6 面，RhinoCore 冷启动约 13.5 s 且二次点击复用同一会话）；GH Player、20 个 EasyBIM GH 组件与「GH 工作流」入口代码完成，四腿编译通过，Windows 运行时未验证。**
+当前分支：`feat/rir-mvp`（由 `main` 切出，依次合并 `feat/gh-workflow`、`feat/rhino-viewport`、`feat/api-reflection-dump`）。逐项能力对照见 [RIR 功能对照](docs/RIR-Feature-Map.md)。
 
-已完成：
+## 当前能力
 
-- **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
-- **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
-- **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
-- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚。
-- **GH EasyBIM 组件（第三批 RIR 上下文）**：6 个上下文组件（Views / Levels / Grids / Categories / Types / Selection Set），补齐 RIR 风格的视图、标高、轴网、类别、类型与选择集入口。
-- **GH 工作流**：Ribbon「GH 工作流」→ 工作流列表 → 填写 metadata 输入 → headless 运行 → 结果日志，可选 Bake；工作流目录与 `workflow.json` 格式见文档。
+| 能力 | 状态 | 入口 |
+| --- | --- | --- |
+| M0：Rhino.Inside 启动 + Brep→Mesh | 真机已验证（2026-12-18，EasyBIM 2025-3.73 + Rhino 8.37，6 Mesh / 24 顶点 / 6 面） | Ribbon「Rhino.Inside」→「Brep 转 Mesh」；独立 Rhino 命令 `EasyBimM0BrepToMesh` |
+| GH Player：headless 运行 `.ghx` 并 Bake | 代码完成，四腿编译通过，Windows 运行时待验证 | Ribbon →「运行 GH 定义」；Rhino 命令 `EasyBimRunGhDefinition` |
+| GH 电池：20 个 EasyBIM 组件 | 组件与 Stub 网关完成，真实网关未接 | `.gha` 放入 GH `Libraries`，分类 `EasyBIM` |
+| GH 工作流：目录 + 输入 + 运行 + 报告 | 代码完成，Windows 真机待验证 | Ribbon →「GH 工作流」 |
+| 可停靠视口面板 | spike 完成（`RhinoView.Handle` + `HwndHost`），真机交互待验证 | Ribbon →「视口」→「Rhino 视口面板」 |
+| EasyBIM API 反射导出 | 工具完成，四腿编译通过；真实导出需真机执行 | `scripts/dump-api.ps1`、`bin\<cfg>\tools\EasyBim.ReflectionDump.exe` |
+| CI：四腿构建 + 产物校验 + stub smoke | 已配置（仅静态校验） | `.github/workflows/ci.yml` |
+| Release：Release R8 打包 `.rhp` + `.gha` + 依赖 | 已配置 | `.github/workflows/release.yml` |
 
-## M0 目标
+GH 电池清单（8 只读 + 6 写回 + 6 RIR 上下文）：
 
-在 EasyBIM 的插件命令中执行：
-
-```csharp
-RhinoInside.Resolver.Initialize();
-new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
-```
-
-随后创建一个 Box Brep 并转换为 Mesh，校验 Brep 有效性、Mesh 顶点/面数与包围盒。
-
-## GH Player 目标
-
-在 EasyBIM 插件进程内加载 Rhino 自带的 Grasshopper（`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，不复制），用 `GH_DocumentIO` 读取 `.ghx`，构造 headless `GH_Document`，设置输入参数、`NewSolution` 求解，读取输出参数并转换为 Rhino 几何，最后按需 Bake 到当前文档。该阶段不依赖 easybim-api。
+- 只读：`Document`、`Layers`、`Query Elements`、`Element Identity`、`Element Parameters`、`Element Geometry`、`Selection`、`Brep → Mesh`
+- 写回：`Transaction`、`Element By UniqueId`、`Add Element`、`Set Parameter`、`Delete Element`、`Transform Element`
+- 上下文：`Views`、`Levels`、`Grids`、`Categories`、`Types`、`Selection Set`
 
 ## 目录结构
 
 ```text
 src/
-  EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志、宿主窗口
-  EasyBim.RhinoInside.Contracts/    GH 组件与宿主之间的不可变 DTO、IEasyBimGateway、错误码
-  EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub 内存网关 + EbapiEasyBimGateway 骨架）
-  EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
-  EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回 + 6 上下文）
-  EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
-  EasyBim.RhinoInside.Viewport/    WPF Rhino 视口面板（HwndHost + RhinoView.Handle，spike）
-  EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
-  EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
+  EasyBim.RhinoInside.Core/                  Rhino.Inside 启动、Rhino UI 线程、宿主窗口、M0 校验、日志
+  EasyBim.RhinoInside.Contracts/             不可变 DTO、IEasyBimGateway、错误码（无宿主引用）
+  EasyBim.RhinoInside.Interop/               Stub 内存网关 + EbapiEasyBimGateway 骨架
+  EasyBim.RhinoInside.Grasshopper/           GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
+  EasyBim.RhinoInside.Grasshopper.EasyBim/   20 个 EasyBIM GH 组件（.gha）
+  EasyBim.RhinoInside.Viewport/              Rhino 视口面板（HwndHost + SetParent）
+  EasyBim.RhinoInside.Commands/              EasyBIM IExternalCommand 命令
+  EasyBim.RhinoInside.Addin/                 EasyBIM IExternalApplication 入口 + Ribbon
+  EasyBim.RhinoInside.RhinoPlugin/           独立 .rhp 插件与验证命令
 tools/
-  EasyBim.RhinoInside.GhHarness/    无 EasyBIM 宿主的 net48 控制台验证 harness
+  EasyBim.RhinoInside.GhHarness/             无宿主 harness（--write-smoke / --context-smoke）
+  EasyBim.ReflectionDump/                    EBAPI / GuiDB 反射导出工具
 build/
-  RhinoApi.targets                  Rhino 7/8 API 版本矩阵
-  GrasshopperSdk.targets            Grasshopper 7/8 编译引用（不复制到输出）
-  EasyBim.Api.Stub/                 无 EasyBIM 环境的编译占位程序集（禁止部署）
+  RhinoApi.targets                           Rhino 7/8 API 版本矩阵
+  GrasshopperSdk.targets                     Grasshopper 7/8 编译引用（不复制到输出）
+  EasyBim.Api.Stub/                          无 EasyBIM 环境的编译占位程序集（禁止部署）
 config/
-  RhinoInsideEasyBIM.config        EasyBIM 插件注册模板
+  RhinoInsideEasyBIM.config                  EasyBIM 插件注册模板
 scripts/
-  build.ps1 / deploy.ps1            Windows 构建与部署
+  build.ps1 / deploy.ps1 / dump-api.ps1      Windows 构建、部署、API 导出
 samples/
-  gh/generate-sample.ps1            生成最小示例 .ghx（Number Slider → Construct Box）
+  gh/                                        最小 .ghx 生成脚本与 wall-area-parameter 工作流
 docs/
-  M0-手动验证.md                     Windows 验证结论、判定标准、调试启动方式、排障与真机踩坑记录
-  GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
-  GH-EasyBIM-Components.md           EasyBIM GH 组件清单、典型连线、Windows 验证与 [待确认] 项
-  GH-Workflow.md                     GH 工作流目录、workflow.json、运行入口、Stub/真实网关与排错
-  视口面板-spike.md                 Rhino 视口嵌入调研、代码结构、Windows 验证步骤与风险
+  M0-手动验证.md                              M0 真机结论、判定标准、调试启动、排障
+  GH-Player-验证.md                           GH 加载顺序、线程约束、harness 验证
+  GH-EasyBIM-Components.md                    20 个组件清单、典型连线、Windows 验证清单
+  GH-Workflow.md                              工作流目录、workflow.json、运行入口、排错
+  视口面板-spike.md                           视口嵌入调研、代码结构、真机验证步骤与风险
+  Windows-API-Dump.md                         反射导出工具用法与回填流程
+  RIR-Feature-Map.md                          RIR 功能对照与差距
 ```
 
 ## 构建
 
+要求：Windows x64、.NET Framework 4.8、Rhino 8（Rhino 7 参与编译矩阵）、EasyBIM 安装目录含 `EBAPI.dll` / `Fluent.dll` 与 `PluginsConfig\`。
+
 ```powershell
 $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
+
+# 单腿
 .\scripts\build.ps1 -Configuration Debug -RhinoVersion 8
+
+# 四腿：Debug/Release × Rhino 8/7
+foreach ($cfg in "Debug", "Release") {
+  foreach ($rv in "8", "7") {
+    dotnet build RhinoInsideEasyBim.sln -c $cfg -p:Platform=x64 -p:RhinoVersion=$rv
+  }
+}
 ```
 
-要求：
+产物（`<cfg>` = Debug/Release，`R<rv>` = R8/R7）：
 
-- Windows x64；
-- .NET Framework 4.8；
-- Rhino 8（预留 `-p:RhinoVersion=7` 的 Rhino 7 单腿）；
-- EasyBIM 安装目录含 `EBAPI.dll` / `Fluent.dll` 与 `PluginsConfig\`。
+```text
+bin\<cfg>\R<rv>\
+  EasyBim.RhinoInside.RhinoPlugin.rhp      独立 Rhino 插件
+  EasyBim.RhinoInside.Grasshopper.EasyBim.gha   20 个 GH 电池
+  EasyBim.RhinoInside.Viewport.dll         视口面板
+  EasyBim.RhinoInside.Addin.dll / Commands.dll / Core.dll / Contracts.dll / Interop.dll
+  EasyBim.RhinoInside.GhHarness.exe        无宿主 harness
+  Rhino.Inside.dll（R8）/ RhinoInside.dll（R7）
+bin\<cfg>\tools\
+  EasyBim.ReflectionDump.exe               API 反射导出工具
+```
 
-产物位于 `bin\<Configuration>\R8\`（Rhino 7 为 `R7`）。Linux/CI 无 EasyBIM 时会自动使用 `build/EasyBim.Api.Stub` 占位程序集，只证明代码可编译，产物不可部署。
+- 产物**不包含** `RhinoCommon.dll`、`Grasshopper.dll`、`GH_IO.dll`、`EBAPI.dll`：这些由 Rhino / EasyBIM 在运行期提供，CI 与 release 都会校验。
+- Linux/CI 无 EasyBIM 时自动退回 `build/EasyBim.Api.Stub` 占位程序集，只证明代码可编译，**产物不可部署**。
 
 ## 部署
 
 ```powershell
+# 演练（只检查文件是否齐全）
+.\scripts\deploy.ps1 -EasyBimHome "$env:EasyBimHome"
+# 实际复制到 %EasyBimHome%\Plugins\RhinoInsideEasyBIM 并注册 PluginsConfig
 .\scripts\deploy.ps1 -EasyBimHome "$env:EasyBimHome" -Apply
 ```
 
+GH 电池部署：把 `EasyBim.RhinoInside.Grasshopper.EasyBim.gha` 与同目录的 `EasyBim.RhinoInside.*.dll` 一起放入 Grasshopper 的 `Libraries` 目录，重启 Rhino 后在 `EasyBIM` 分类下使用。
+
 ## 验证
 
-M0：见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
+M0：见 [M0 手动验证](docs/M0-手动验证.md)。Ribbon「Brep 转 Mesh」或独立 Rhino 命令 `EasyBimM0BrepToMesh`。
 
-- EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
-- EasyBIM：`Rhino.Inside` 选项卡 → `Rhino 视口面板`（视口 spike，见 [视口面板 spike](docs/视口面板-spike.md)）。
-- 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
-
-GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。关键入口：
-
-- EasyBIM：`Rhino.Inside` 选项卡 → `运行 GH 定义`（选择 `.ghx`，报告输出并 Bake 到当前文档）。
-- 无宿主 harness（不启动 EasyBIM）：
+GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。
 
 ```powershell
-# 1) 生成示例定义（必须由 GH 自身序列化，Windows）
+# 生成示例定义（Windows + 已装 Rhino 8）
 .\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --make-sample .\samples\gh\minimal-box.ghx
-# 2) 重复 20 次验证加载、求解、输出
+# 重复 20 次验证加载、求解、输出
 .\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 20
 ```
 
-- 独立 Rhino 8：`EasyBimRunGhDefinition`（输入 `.ghx` 路径）。
+GH 电池：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。典型连线 `Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；无 EasyBIM 时用 `EASYBIM_USE_STUB=1` 或 harness 的 `--write-smoke` / `--context-smoke` 验证内存语义。
 
-GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关键入口：
+## GH 工作流入口
 
-- 构建产物：`bin\<Configuration>\R<7|8>\EasyBim.RhinoInside.Grasshopper.EasyBim.gha`；
-- 把 `.gha` 与同目录的 `EasyBim.RhinoInside.*.dll` 放入 Grasshopper `Libraries` 目录；
-- 在 GH 中搜索 `EasyBIM` 分类，使用 `EasyBIM Document` / `EasyBIM Query Elements` / `EasyBIM Selection` 取数；
-- 典型连线：`Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；
-- 写回连线：`EasyBIM Transaction → Add / Set Parameter / Delete / Transform`；事务组件实验性，不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
-- 上下文连线：`EasyBIM Document → Views / Levels / Grids / Categories`，`Categories → Types`，`Query Elements / Selection → Selection Set`；
-- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke` / `--context-smoke`；
-- 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
+- Ribbon → `Rhino.Inside` →「GH 工作流」：选择工作流 → 填 `workflow.json` 声明的输入 → 运行 → 查看结果日志，可选 Bake。
+- 工作流目录：`%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows`，可用 `EASYBIM_WORKFLOW_DIR` 覆盖。
+- 一个工作流 = 一个 `.ghx` + 可选 `workflow.json`（`name` / `description` / `author` / `inputs` / `outputs`）。
+- 示例：`samples/gh/workflows/wall-area-parameter/`，Windows 上运行 `build-workflow.ps1` 生成 `.ghx`。
+- 详细格式、Stub/真实网关切换与排错见 [GH 工作流](docs/GH-Workflow.md)。
 
-GH 工作流：见 [GH 工作流](docs/GH-Workflow.md)。关键入口：
+## CI / 发布
 
-- Ribbon → `Rhino.Inside` →「GH 工作流」；
-- 工作流目录：`%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows`，可用 `EASYBIM_WORKFLOW_DIR` 覆盖；
-- 每个工作流 = `.ghx` + 可选 `workflow.json`（name/description/author/inputs/outputs）；
-- 示例：`samples/gh/workflows/wall-area-parameter/`，Windows 上运行 `build-workflow.ps1` 生成 `.ghx`；
-- 运行结果复用 `GhPlayer` 报告；Bake 可选；失败给可操作原因，不崩溃。
+- `.github/workflows/ci.yml`：Windows runner，restore + 四腿构建（Debug/Release × R8/R7），校验 `.rhp` / `.gha` / Viewport DLL / ReflectionDump 工具存在且未混入宿主程序集，跑 `--write-smoke` / `--context-smoke`，按腿上传构建产物。
+- `.github/workflows/release.yml`：手动触发或 `v*` tag，Release R8 构建，打包 `.rhp` + `.gha` + 依赖 + 反射工具为 zip 并上传 artifact（含 SHA256）。
+- 注意：**CI 只做静态校验**，本仓库开发环境无法运行 Windows runner；真机行为必须在 Windows + EasyBIM + Rhino 上验证。
 
-GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
+## 已知限制
+
+1. **真实网关未接**：`EbapiEasyBimGateway` 仍是骨架，真实查询/几何/参数/写回/事务会返回可操作的 `NotImplemented`；当前只能用 `StubEasyBimGateway`（内存）验证链路。
+2. **必须先做 API dump**：EBAPI/GuiDB 无 SDK 源码，需在装有 EasyBIM 的 Windows 上跑 `scripts/dump-api.ps1`，用导出的签名回填 API 清单与网关实现，详见 [Windows API 反射导出](docs/Windows-API-Dump.md)。
+3. **Windows only**：Rhino 7/8 + EasyBIM + WPF + net48；Linux 仅编译与静态校验。
+4. **运行时未全面回归**：GH Player、GH 工作流、视口面板、合并后新增的 Ribbon 按钮均未在真机跑过完整清单。
+5. **GH 命令线程编组待确认**：「运行 GH 定义」「GH 工作流」两个命令沿用了合并前的写法，直接在 `Execute` 里创建 WPF 窗口/调用 GhPlayer；按 M0 真机结论 EasyBIM 在 MTA 线程调用命令，真机若报 STA/线程错误，需要像 M0 命令一样先经 `RhinoStaInvoker` 编组。
+6. **未开始**：GH 编辑器嵌入、双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
 
 ## 许可与参考
 
