@@ -67,6 +67,7 @@ jobs:
             (Join-Path $bin "EasyBim.RhinoInside.Commands.dll"),
             (Join-Path $bin "EasyBim.RhinoInside.Grasshopper.EasyBim.gha"),
             (Join-Path $bin "EasyBim.RhinoInside.Viewport.dll"),
+            (Join-Path $bin "EasyBim.RhinoInside.GhEditor.dll"),
             (Join-Path $toolDir "EasyBim.ReflectionDump.exe")
           )
           $missing = @($required | Where-Object { -not (Test-Path $_) })

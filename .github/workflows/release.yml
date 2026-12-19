@@ -99,6 +99,7 @@ jobs:
             "EasyBim.RhinoInside.Contracts.dll",
             "EasyBim.RhinoInside.Interop.dll",
             "EasyBim.RhinoInside.Grasshopper.dll",
+            "EasyBim.RhinoInside.GhEditor.dll",
             "EasyBim.RhinoInside.Viewport.dll",
             "EasyBim.RhinoInside.RhinoPlugin.rhp",
             "Rhino.Inside.dll")) {
