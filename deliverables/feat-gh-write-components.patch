@@ -1,0 +1,3091 @@
+From 140fc5118216cf5ef76590e9f15983d1aa73bb05 Mon Sep 17 00:00:00 2001
+From: traeagent <traeagent@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 17:27:54 +0800
+Subject: [PATCH 1/2] feat: add EasyBIM Grasshopper write-back components
+
+---
+ README.md                                     |  13 +-
+ docs/GH-EasyBIM-Components.md                 | 156 ++++-
+ .../EasyBimElementDraft.cs                    |  50 ++
+ .../EasyBimTransform.cs                       |  97 +++
+ .../EasyBimWriteResult.cs                     |  69 ++
+ .../IEasyBimGateway.cs                        |  42 ++
+ .../IEasyBimTransaction.cs                    |  22 +
+ .../Components/EasyBimAddElementComponent.cs  | 192 +++++
+ .../EasyBimDeleteElementComponent.cs          | 107 +++
+ .../EasyBimElementByUniqueIdComponent.cs      |  92 +++
+ .../EasyBimSetParameterComponent.cs           | 119 ++++
+ .../Components/EasyBimTransactionComponent.cs | 183 +++++
+ .../EasyBimTransformElementComponent.cs       | 134 ++++
+ ...Bim.RhinoInside.Grasshopper.EasyBim.csproj |   1 +
+ .../EasyBimGhAssemblyInfo.cs                  |   2 +-
+ .../EasyBimRhinoGeometryConverter.cs          | 156 +++++
+ .../EasyBimTransactionScope.cs                | 137 ++++
+ .../Goo/EasyBimTransactionGoo.cs              | 112 +++
+ .../Parameters/Param_EasyBimTransaction.cs    |  36 +
+ .../EasyBimGatewayProvider.cs                 |   8 +-
+ .../EbapiEasyBimGateway.cs                    |  59 ++
+ .../StubEasyBimGateway.cs                     | 658 +++++++++++++++++-
+ .../EasyBim.RhinoInside.GhHarness.csproj      |   2 +
+ .../EasyBim.RhinoInside.GhHarness/Program.cs  |   6 +
+ .../WriteSmoke.cs                             | 231 ++++++
+ 25 files changed, 2643 insertions(+), 41 deletions(-)
+ create mode 100644 src/EasyBim.RhinoInside.Contracts/EasyBimElementDraft.cs
+ create mode 100644 src/EasyBim.RhinoInside.Contracts/EasyBimTransform.cs
+ create mode 100644 src/EasyBim.RhinoInside.Contracts/EasyBimWriteResult.cs
+ create mode 100644 src/EasyBim.RhinoInside.Contracts/IEasyBimTransaction.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimAddElementComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimDeleteElementComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimElementByUniqueIdComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSetParameterComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransactionComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransformElementComponent.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimRhinoGeometryConverter.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimTransactionScope.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Goo/EasyBimTransactionGoo.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper.EasyBim/Parameters/Param_EasyBimTransaction.cs
+ create mode 100644 tools/EasyBim.RhinoInside.GhHarness/WriteSmoke.cs
+
+diff --git a/README.md b/README.md
+index 775cfe9..0a291b1 100644
+--- a/README.md
++++ b/README.md
+@@ -2,13 +2,14 @@
+ 
+ 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
+ 
+-当前阶段：**GH EasyBIM 组件（第一批只读）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
++当前阶段：**GH EasyBIM 组件（第一批只读 + 第二批写回）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
+ 
+ 已完成：
+ 
+ - **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
+ - **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
+-- **GH EasyBIM 组件**：8 个只读 Grasshopper 组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦；真实适配器为骨架，`[待确认]` 项见文档。
++- **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
++- **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚；Stub 内存网关提供 `--write-smoke` 验证。
+ 
+ ## M0 目标
+ 
+@@ -31,9 +32,9 @@ new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
+ src/
+   EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志、宿主窗口
+   EasyBim.RhinoInside.Contracts/    GH 组件与宿主之间的不可变 DTO、IEasyBimGateway、错误码
+-  EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub + EbapiEasyBimGateway 骨架）
++  EasyBim.RhinoInside.Interop/      EasyBIM 网关实现（Stub 内存网关 + EbapiEasyBimGateway 骨架）
+   EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、UI 线程调度
+-  EasyBim.RhinoInside.Grasshopper.EasyBim/  8 个只读 EasyBIM GH 组件（.gha）
++  EasyBim.RhinoInside.Grasshopper.EasyBim/  14 个 EasyBIM GH 组件（.gha：8 只读 + 6 写回）
+   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
+   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
+   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
+@@ -104,7 +105,9 @@ GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关
+ - 把 `.gha` 与同目录的 `EasyBim.RhinoInside.*.dll` 放入 Grasshopper `Libraries` 目录；
+ - 在 GH 中搜索 `EasyBIM` 分类，使用 `EasyBIM Document` / `EasyBIM Query Elements` / `EasyBIM Selection` 取数；
+ - 典型连线：`Query Elements → Element Identity → Element Parameters`、`Query Elements → Element Geometry → Brep → Mesh`；
+-- 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读取；EasyBIM 调用不可用时会给出可操作 RuntimeError，不静默返回空。
++- 写回连线：`EasyBIM Transaction → Add / Set Parameter / Delete / Transform`；事务组件实验性，不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
++- 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke`；
++- 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
+ 
+ GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
+ 
+diff --git a/docs/GH-EasyBIM-Components.md b/docs/GH-EasyBIM-Components.md
+index 21baff2..da67c0a 100644
+--- a/docs/GH-EasyBIM-Components.md
++++ b/docs/GH-EasyBIM-Components.md
+@@ -1,8 +1,8 @@
+-# GH EasyBIM 组件（第一批，只读）
++# GH EasyBIM 组件（第一批只读 + 第二批写回）
+ 
+-> 分支：`feat/gh-easybim-components`（从 `feat/gh-player` 切出，未改 `main`）。
+-> 范围：8 个只读 Grasshopper 组件 + 构件/文档 Goo + `IEasyBimGateway` 抽象 + Stub 网关 + `EbapiEasyBimGateway` 骨架。
+-> 不包含：任何写入 EasyBIM 的操作、EasyBIM API 实现代码改动、`easybim2rhino` 代码复制。
++> 分支：`feat/gh-easybim-components`（第一批，只读）与 `feat/gh-write-components`（第二批，写回）。
++> 范围：14 个 Grasshopper 组件（8 个只读 + 6 个写回）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
++> 不包含：`easybim2rhino` 代码复制；`easybim-api` 实现代码改动；真实网关仍需 Windows 真机按 `[待确认]` 项落地。
+ 
+ ## 1. 签名来源与边界
+ 
+@@ -31,13 +31,19 @@
+ | EasyBIM Element Geometry | `EBC.ELEM.ELE_GEOM_REFS` + `EBC.GEOM.SOLID_MESH` |
+ | EasyBIM Selection | `EBC.UI.SELECTION` |
+ | Brep → Mesh | `PLT.GEOM.BREP_MESH`（M0 已用过） |
++| EasyBIM Transaction | `EBC.TXN.SCOPE` / `EBC.TXN.PUSH`（Commit/Rollback 映射 `[待确认]`） |
++| EasyBIM Element By UniqueId | `EBC.ELEM.ELE_IDENTITY` |
++| EasyBIM Add Element | `EBC.DOC.ELEMENT_ADD` / `EBC.ELEM.CUSTOM_ELEMENT` |
++| EasyBIM Set Parameter | `EBC.DOC.ELEMENT_PROPS`（setter `[待确认]`） |
++| EasyBIM Delete Element | `EBC.DOC.ELEMENT_REMOVE` |
++| EasyBIM Transform Element | `EBC.DOC.ELEMENT_TRANSFORM2D` / `ELEMENT_TRANSFORM3D` |
+ 
+ ## 2. 分层
+ 
+ ```text
+ src/
+   EasyBim.RhinoInside.Contracts/            不可变 DTO + IEasyBimGateway + 错误码（无宿主引用）
+-  EasyBim.RhinoInside.Interop/              StubEasyBimGateway + EbapiEasyBimGateway 骨架 + Provider
++  EasyBim.RhinoInside.Interop/              Stub 内存网关 + EbapiEasyBimGateway 骨架 + Provider
+   EasyBim.RhinoInside.Grasshopper/          GhUiThread（复用 GhThreadGuard / 宿主 dispatcher）
+   EasyBim.RhinoInside.Grasshopper.EasyBim/  .gha：Goo、Param、8 个组件
+ ```
+@@ -46,10 +52,11 @@ src/
+ 
+ - GH 组件只引用 `EasyBim.RhinoInside.Contracts` 的 `IEasyBimGateway` 与 DTO，**不引用 EBAPI / GuiDB / EB3D 类型**；
+ - `EasyBim.RhinoInside.Interop` 是未来唯一允许 `using EBAPI / GuiDB / EB3D` 的位置；
+-- 当前 `EbapiEasyBimGateway` 只是骨架，所有取数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
+-- `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → Stub。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关。
++- 当前 `EbapiEasyBimGateway` 只是骨架，所有取数/写数方法抛 `NotImplemented`，并给出 `[待确认]` 说明；
++- `StubEasyBimGateway` 维护进程内构件表，支持创建/改参数/删除/变换/按 UniqueId 查找与事务快照，用于无 EasyBIM 的验证；必须显式启用（`EASYBIM_USE_STUB=1` 或 `Register`），避免把模拟数据当成真实项目数据；
++- `EasyBimGatewayProvider` 默认策略：进程已加载 `EBAPI` → 骨架；否则 → 未启用的 Stub（组件报可操作错误）。宿主可在 `OnProLoad` 时用 `Register(...)` 注入真实网关或启用的 Stub。
+ 
+-## 3. 组件清单
++## 3. 组件清单（第一批：只读）
+ 
+ 分类统一为 `EasyBIM`；子分类为 `EasyBIM`（`Brep → Mesh` 为 `Geometry`）。
+ 
+@@ -216,13 +223,140 @@ done
+ 
+ ## 9. 已知限制与阻塞项
+ 
+-- **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注，Windows 上 EasyBIM 组件的功能验收被第 8 节第 1 项阻塞；
+-- **只读**：本批次没有写入、事务、撤销、图层修改等能力；
++- **真实网关未实现**：`EbapiEasyBimGateway` 只提供骨架与签名备注；第一、二批的 Windows 功能验收都被第 8 节第 1 项（当前 Document 获取）阻塞；
++- **第一批只读、第二批写回**：写回能力只到网关接口与 Stub 层，真实 EasyBIM 写入需按第 10.5 节落地；
++- **事务组件实验性**：GH 求解顺序不保证；不可靠时断开 Transaction 输入，使用每个写组件的自动短事务；
++- **跨组件非原子**：自动事务以单个写组件为边界，多个写组件各自提交，不是整批原子操作；
+ - **圆弧有损**：曲线暂以离散折线表达，精度依赖 `[待确认]` 第 7 项；
+ - **几何有损**：Solid 三角网格 → Brep 为有损转换，Report 会标注失败项；
++- **Stub 必须显式启用**：`EASYBIM_USE_STUB=1` 或 `Register`；默认未启用，避免把内存模拟数据当成真实项目数据；
+ - **Stub 不可部署**：`obj/EasyBim.Api.Stub/EBAPI.dll` 只用于 Linux 编译，不能复制到 EasyBIM 插件目录。
+ 
+-## 10. 参考出处
++## 10. 第二批：写回组件
++
++### 10.1 组件清单
++
++| # | 组件名 | NickName | 输入 | 输出 | 事务行为 |
++| --- | --- | --- | --- | --- | --- |
++| 9 | EasyBIM Transaction | `EB Tx` | Document(可选) | Transaction(Goo)、TransactionId、State、Report | 右键 Commit / Rollback / Restart；组件移除或求解异常自动 Rollback |
++| 10 | EasyBIM Element By UniqueId | `EB ById` | Document(可选)、UniqueId | Element(Goo)、Found、Report | 只读查找；未找到给 RuntimeError，不抛裸异常 |
++| 11 | EasyBIM Add Element | `EB Add` | Document(可选)、Transaction(可选)、Category、Type、LayerId、Geometry、Parameters | Element(Goo)、Report | 无事务自动短事务；有事务由外层提交；失败回滚 |
++| 12 | EasyBIM Set Parameter | `EB SetParam` | Document(可选)、Transaction(可选)、Element、Key、Value | Success、Report | 同上 |
++| 13 | EasyBIM Delete Element | `EB Delete` | Document(可选)、Transaction(可选)、Element | Success、Report | 同上 |
++| 14 | EasyBIM Transform Element | `EB Move` | Document(可选)、Transaction(可选)、Element、Transform | Element(Goo)、Success、Report | 同上 |
++
++组件分类仍为 `EasyBIM`（子分类 `EasyBIM`）。`.gha` 总计 14 个组件。
++
++写组件的结构化失败约定：
++
++- 网关写方法返回 `EasyBimWriteResult` / `EasyBimElementResult`，包含 `Success`、`Code`、`Message`；
++- GH 组件把失败写成 `Success=false` + Report，并追加红色 RuntimeError，不把裸异常抛给 GH；
++- 失败时回滚当前事务（外层事务也会被回滚），避免部分提交；
++- 组件在 `EasyBimGatewayAccess.Call(...)` 内统一经 `GhUiThread` 调度到 Rhino UI 线程。
++
++### 10.2 事务连线与 GH 求解顺序
++
++推荐连线（事务组件在上游）：
++
++```text
++EasyBIM Document ──Doc──┐
++                        ▼
++              EasyBIM Transaction ──Transaction──┐
++                                                ▼
++EasyBIM Query Elements ──Element──► EasyBIM Set Parameter / Delete Element / Transform Element
++                                                ▲
++EasyBIM Add Element ──Element───────────────────┘
++```
++
++约束：
++
++- **GH 求解顺序不保证**。`EasyBIM Transaction` 必须放在写组件的上游或同一分支；若事务组件在写组件之后求解，写组件拿到的可能是上一轮的事务，甚至为空。
++- 如果连线不可靠，**断开 Transaction 输入**：每个写组件自动开一个短事务，成功提交、失败回滚。这是当前最可靠的模式。
++- `EasyBIM Transaction` 标记为**实验性**；它依赖 GH 数据流顺序，不能保证在所有画布结构下正确。
++- 事务不能随 `.ghx` 保存；重新打开后 Transaction Goo 无效，必须重新求解事务组件。
++- 一个事务内任一写失败即回滚整个事务；事务被回滚后，后续写组件会收到“事务已结束”的结构化错误。若由写失败触发回滚，重新求解事务组件会自动开始新事务；若用户右键 Commit/Rollback，则需右键 Restart 才会开始新事务。
++
++回滚行为：
++
++| 场景 | 行为 |
++| --- | --- |
++| 未接 Transaction，写成功 | 自动事务 Commit |
++| 未接 Transaction，写失败 | 自动事务 Rollback，Success=false + Report |
++| 接 Transaction，写成功 | 不提交，由外层 Commit |
++| 接 Transaction，写失败 | 回滚外层事务，Success=false + Report |
++| 事务组件右键 Commit | 提交当前事务；不再自动开始，需右键 Restart 开始新事务 |
++| 事务组件右键 Rollback | 回滚当前事务；不再自动开始，需右键 Restart 开始新事务 |
++| 事务组件被移除 / 求解异常 | 自动 Rollback |
++
++自动事务的边界是“单个写组件”。多个写组件都不接事务时，**每个组件各自提交**，跨组件不是原子操作；需要整批原子性时必须使用事务组件（并接受其实验性限制）。
++
++### 10.3 Stub 内存网关与 `--write-smoke`
++
++`StubEasyBimGateway` 维护进程内构件表，支持：
++
++- 创建构件（`CreateElement`）；
++- 改参数（`SetParameter`）与参数读回；
++- 删除（`DeleteElement`）；
++- 4×4 变换（`TransformElement`）；
++- 按 UniqueId 查找（`FindElementByUniqueId`）；
++- 事务快照：`BeginTransaction` 时保存快照，`Rollback` 恢复，`Commit` 丢弃快照；
++- 选择集与图层的固定模拟数据；
++- `ResetForTesting` / `SetSelectionForTesting` 测试辅助。
++
++启用方式：
++
++- 显式注册：`EasyBimGatewayProvider.Register(new StubEasyBimGateway())`；
++- 或环境变量 `EASYBIM_USE_STUB=1`（Provider 默认创建启用状态的 Stub）；
++- 默认（未设置、未注册）Stub 为**未启用**，组件会报可操作错误，避免模拟数据被误认为真实项目数据。
++
++`Stub` 的文档标题固定为 `Stub 内存项目（非 EasyBIM 数据）`，EasyBIM Document 组件会直接显示该标记。
++
++Harness：
++
++```powershell
++# net48 Windows：不启动 Rhino / Grasshopper，只验证写回与事务
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --write-smoke
++```
++
++Linux 上无法执行 net48，但可以用同一份 `WriteSmoke.cs` + Contracts/Interop 源码编译 net8 驱动运行，结果见第 10.5 节。
++
++### 10.4 Windows 验证步骤（写回）
++
++1. **组件加载**：`.gha` 与依赖 DLL 放入 Grasshopper `Libraries`，搜索 `EasyBIM`，确认 14 个组件全部出现。
++2. **按 UniqueId 查找**：先用 `EasyBIM Query Elements` 拿一个真实 UniqueId，再用 `EasyBIM Element By UniqueId` 回查；不存在时确认红色 RuntimeError。
++3. **自动事务创建**：`EasyBIM Add Element` 不接 Transaction，Category/Type/Geometry/Parameters 填好；确认 Success 且 EasyBIM 项目中出现新构件。
++4. **外层事务创建**：`EasyBIM Transaction` → `EasyBIM Add Element` 的 Transaction 输入；右键 Commit 前确认 EasyBIM 项目**没有**新构件，Commit 后出现；Rollback 后不出现。
++5. **改参数**：`EasyBIM Set Parameter` 写 `编号`；用 EasyBIM 属性栏与 `EasyBIM Element Parameters` 读回，值一致。
++6. **失败回滚**：在事务内先 Add 一个构件，再对不存在的 UniqueId 执行 Set Parameter（可用 `EasyBIM Element By UniqueId` 先拿到已删除构件）；确认失败后 Add 的构件也不存在。
++7. **删除**：`EasyBIM Delete Element` 不接事务，确认构件从 EasyBIM 消失；再次删除同一构件应返回结构化 NotFound，不是静默成功。
++8. **变换**：`EasyBIM Transform Element` 接 `Move`（例如 X+1000），确认 EasyBIM 中构件位置变化、UniqueId 不变。
++9. **几何创建**：分别用 Brep、Mesh、Curve、Point 作为 Geometry；确认 Report 中的几何降级项与 EasyBIM 实际对象一致。
++10. **求解顺序**：故意把 `EasyBIM Transaction` 放到写组件下游，或断开事务输入，确认写组件自动短事务仍可工作；记录该行为符合 10.2 的约束。
++11. **重复求解**：同一 `.ghx` 连续 Recompute 20 次，确认无事务泄漏（Commit/Rollback 次数成对）、无句柄增长、结果稳定。
++12. **Undo/Redo**：一次写操作后，EasyBIM 撤销一次应回到初值；若与 Rhino Undo 记录不匹配，记录 `[待确认]` 第 13 项。
++
++### 10.5 `[待确认]` 清单（写回新增）
++
++| # | 项 | 影响 | 探针/处理 |
++| --- | --- | --- | --- |
++| 13 | `GuiDB.Transaction` 的 Commit/Rollback 对应关系 | 事务组件与写组件回滚 | 公开签名只有 `#ctor(string)` / `Dispose`（Dispose 提交）与 `TransManager.StartTransaction/EndTransaction`；真机确认“回滚”是不 Dispose 还是 `ClearCurTran` |
++| 14 | `Document.AddElement(DbElement, View)` 的 DbElement 子类构造 | Add Element | 用自定义 `ApiElement` 子类 + 最小字段试写；确认视图解析、图层、参数写入顺序 |
++| 15 | `GetElementProperties` setter / CustomParam 写入 | Set Parameter | 反射 `DbElement.CustomParam` 与 `GetElementProperties`；确认键名大小写与持久化 |
++| 16 | `RemoveElement(DbElement)` 的实例获取 | Delete Element | 按 UniqueId 查找到 DbElement 后删除；确认事务与撤销行为 |
++| 17 | 4×4 矩阵 → `MoveElements` / `RotateElements` / `MirrorElements` / 3D 变换 | Transform Element | 2D 角度为度、3D 为弧度；确认非平移矩阵的拆分与 `ActivateType` 重算范围 |
++| 18 | 创建几何的落点 | Add Element | `Document.AddElement` 需要 DbElement；确认是写 `ConPts/Lines` 还是 `_solid`，以及 Mesh 索引格式 |
++| 19 | Rhino UndoRecord 与 EasyBIM Transaction 配对 | 撤销一致性 | 一次写操作 = 一条 Rhino Undo + 一条 EasyBIM 事务；验证失败时两者都丢弃 |
++| 20 | GH 求解顺序与事务生命周期 | 事务组件 | 在三种画布结构（事务上游/下游/断开）下重复求解，记录 Transaction Goo 的有效性 |
++| 21 | Stub 与真实 UniqueId 的形态 | 迁移测试 | Stub 使用 `stub-el-0001`；真实 UniqueId 可能含分隔符/大小写差异，按字符串精确匹配 |
++
++### 10.6 本批次构建与 Stub 测试结果
++
++- 四腿 `Debug/Release × R8/R7` 构建 0 error；
++- `.gha` 包含 14 个组件；
++- `--write-smoke` 的 Linux net8 驱动结果：**32/32 通过**，覆盖创建、查询、改参数、读回、变换、删除、失败路径、事务回滚、部分失败无残留、重复提交与已结束事务写入；
++- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
++
++## 11. 参考出处
+ 
+ - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
+ - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；
+diff --git a/src/EasyBim.RhinoInside.Contracts/EasyBimElementDraft.cs b/src/EasyBim.RhinoInside.Contracts/EasyBimElementDraft.cs
+new file mode 100644
+index 0000000..3acff80
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Contracts/EasyBimElementDraft.cs
+@@ -0,0 +1,50 @@
++using System.Collections.Generic;
++using System.Collections.ObjectModel;
++
++namespace EasyBim.RhinoInside.Contracts
++{
++    /// <summary>
++    /// 创建构件的输入草稿：类别/类型/图层 + 几何 + 初始参数。
++    /// 不包含宿主类型，GH 组件负责把 Rhino 几何转换为本 DTO。
++    /// </summary>
++    public sealed class EasyBimElementDraft
++    {
++        public EasyBimElementDraft(
++            string category,
++            string typeName,
++            int layerId,
++            EasyBimGeometry geometry,
++            IEnumerable<EasyBimParameter> parameters)
++        {
++            Category = category ?? string.Empty;
++            TypeName = typeName ?? string.Empty;
++            LayerId = layerId;
++            Geometry = geometry ?? new EasyBimGeometry(null, null, null);
++
++            var list = new List<EasyBimParameter>();
++            if (parameters != null)
++            {
++                foreach (var parameter in parameters)
++                {
++                    if (parameter != null && !string.IsNullOrEmpty(parameter.Key))
++                        list.Add(parameter);
++                }
++            }
++
++            Parameters = new ReadOnlyCollection<EasyBimParameter>(list);
++        }
++
++        /// <summary>类别（对应 DbElement.ClassName 或自定义图元类型名）。[待确认]</summary>
++        public string Category { get; }
++
++        /// <summary>类型显示名（对应 DbElement.ClassCName）。[待确认]</summary>
++        public string TypeName { get; }
++
++        /// <summary>目标图层 Id；-1 表示使用宿主当前图层/默认图层。</summary>
++        public int LayerId { get; }
++
++        public EasyBimGeometry Geometry { get; }
++
++        public IReadOnlyList<EasyBimParameter> Parameters { get; }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Contracts/EasyBimTransform.cs b/src/EasyBim.RhinoInside.Contracts/EasyBimTransform.cs
+new file mode 100644
+index 0000000..3eb9f29
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Contracts/EasyBimTransform.cs
+@@ -0,0 +1,97 @@
++using System;
++
++namespace EasyBim.RhinoInside.Contracts
++{
++    /// <summary>
++    /// 与宿主无关的 4×4 变换（行主序，与 Rhino.Geometry.Transform 的 M00..M33 对应）。
++    /// GH 组件把 Rhino Transform 逐项复制到本 DTO，网关再映射为 EasyBIM 原生变换。
++    /// </summary>
++    public sealed class EasyBimTransform
++    {
++        public EasyBimTransform(
++            double m00, double m01, double m02, double m03,
++            double m10, double m11, double m12, double m13,
++            double m20, double m21, double m22, double m23,
++            double m30, double m31, double m32, double m33)
++        {
++            M00 = m00; M01 = m01; M02 = m02; M03 = m03;
++            M10 = m10; M11 = m11; M12 = m12; M13 = m13;
++            M20 = m20; M21 = m21; M22 = m22; M23 = m23;
++            M30 = m30; M31 = m31; M32 = m32; M33 = m33;
++        }
++
++        public double M00 { get; }
++        public double M01 { get; }
++        public double M02 { get; }
++        public double M03 { get; }
++        public double M10 { get; }
++        public double M11 { get; }
++        public double M12 { get; }
++        public double M13 { get; }
++        public double M20 { get; }
++        public double M21 { get; }
++        public double M22 { get; }
++        public double M23 { get; }
++        public double M30 { get; }
++        public double M31 { get; }
++        public double M32 { get; }
++        public double M33 { get; }
++
++        public static EasyBimTransform Identity
++        {
++            get
++            {
++                return new EasyBimTransform(
++                    1, 0, 0, 0,
++                    0, 1, 0, 0,
++                    0, 0, 1, 0,
++                    0, 0, 0, 1);
++            }
++        }
++
++        public static EasyBimTransform Translation(double dx, double dy, double dz)
++        {
++            return new EasyBimTransform(
++                1, 0, 0, dx,
++                0, 1, 0, dy,
++                0, 0, 1, dz,
++                0, 0, 0, 1);
++        }
++
++        public bool IsIdentity
++        {
++            get
++            {
++                return Near(M00, 1) && Near(M01, 0) && Near(M02, 0) && Near(M03, 0) &&
++                       Near(M10, 0) && Near(M11, 1) && Near(M12, 0) && Near(M13, 0) &&
++                       Near(M20, 0) && Near(M21, 0) && Near(M22, 1) && Near(M23, 0) &&
++                       Near(M30, 0) && Near(M31, 0) && Near(M32, 0) && Near(M33, 1);
++            }
++        }
++
++        public EasyBimPoint3d TransformPoint(EasyBimPoint3d point)
++        {
++            if (point == null)
++                throw new ArgumentNullException("point");
++
++            var x = M00 * point.X + M01 * point.Y + M02 * point.Z + M03;
++            var y = M10 * point.X + M11 * point.Y + M12 * point.Z + M13;
++            var z = M20 * point.X + M21 * point.Y + M22 * point.Z + M23;
++            var w = M30 * point.X + M31 * point.Y + M32 * point.Z + M33;
++
++            if (Math.Abs(w) > 1e-12 && Math.Abs(w - 1) > 1e-12)
++            {
++                x /= w;
++                y /= w;
++                z /= w;
++            }
++
++            return new EasyBimPoint3d(x, y, z);
++        }
++
++        static bool Near(double value, double expected)
++        {
++            return Math.Abs(value - expected) <= 1e-12;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Contracts/EasyBimWriteResult.cs b/src/EasyBim.RhinoInside.Contracts/EasyBimWriteResult.cs
+new file mode 100644
+index 0000000..44b7988
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Contracts/EasyBimWriteResult.cs
+@@ -0,0 +1,69 @@
++using System;
++
++namespace EasyBim.RhinoInside.Contracts
++{
++    /// <summary>
++    /// 结构化写结果。所有写方法都必须返回该类型，不向 GH 抛裸异常。
++    /// </summary>
++    public class EasyBimWriteResult
++    {
++        protected EasyBimWriteResult(bool success, EasyBimGatewayErrorCode code, string message)
++        {
++            Success = success;
++            Code = code;
++            Message = message ?? string.Empty;
++        }
++
++        public bool Success { get; }
++
++        public EasyBimGatewayErrorCode Code { get; }
++
++        public string Message { get; }
++
++        public static EasyBimWriteResult Ok(string message)
++        {
++            return new EasyBimWriteResult(true, EasyBimGatewayErrorCode.None, message);
++        }
++
++        public static EasyBimWriteResult Fail(EasyBimGatewayErrorCode code, string message)
++        {
++            return new EasyBimWriteResult(false, code, message);
++        }
++
++        public override string ToString()
++        {
++            return (Success ? "成功" : "失败[" + Code + "]") +
++                   (string.IsNullOrEmpty(Message) ? string.Empty : "：" + Message);
++        }
++    }
++
++    /// <summary>带构件返回值的结构化写结果（创建/变换/按 UniqueId 查找）。</summary>
++    public sealed class EasyBimElementResult : EasyBimWriteResult
++    {
++        EasyBimElementResult(
++            bool success,
++            EasyBimGatewayErrorCode code,
++            string message,
++            EasyBimElementRef element)
++            : base(success, code, message)
++        {
++            Element = element;
++        }
++
++        public EasyBimElementRef Element { get; }
++
++        public static EasyBimElementResult Ok(EasyBimElementRef element, string message)
++        {
++            return new EasyBimElementResult(
++                true,
++                EasyBimGatewayErrorCode.None,
++                message,
++                element);
++        }
++
++        public static new EasyBimElementResult Fail(EasyBimGatewayErrorCode code, string message)
++        {
++            return new EasyBimElementResult(false, code, message, null);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs b/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
+index 3400275..42ce8c5 100644
+--- a/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Contracts/IEasyBimGateway.cs
+@@ -52,10 +52,52 @@ namespace EasyBim.RhinoInside.Contracts
+ 
+         /// <summary>读取当前选择集（EBC.UI.SELECTION）；空选择返回空列表。</summary>
+         IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document);
++
++        /// <summary>
++        /// 开始事务（EBC.TXN.SCOPE / EBC.TXN.PUSH）。
++        /// 必须在 EasyBIM 宿主主线程调用；返回的事务对象由调用方 Commit/Rollback。
++        /// </summary>
++        IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document);
++
++        /// <summary>按 UniqueId 查找构件（EBC.ELEM.ELE_IDENTITY）。未找到返回 NotFound，不抛异常。</summary>
++        EasyBimElementResult FindElementByUniqueId(EasyBimDocumentInfo document, string uniqueId);
++
++        /// <summary>
++        /// 创建构件（EBC.DOC.ELEMENT_ADD / EBC.ELEM.CUSTOM_ELEMENT）。
++        /// 必须在事务内执行；失败返回结构化错误码，不抛裸异常。
++        /// </summary>
++        EasyBimElementResult CreateElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementDraft draft);
++
++        /// <summary>写构件参数（EBC.DOC.ELEMENT_PROPS）。必须在事务内执行。</summary>
++        EasyBimWriteResult SetParameter(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            string key,
++            string value);
++
++        /// <summary>删除构件（EBC.DOC.ELEMENT_REMOVE）。必须在事务内执行。</summary>
++        EasyBimWriteResult DeleteElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element);
++
++        /// <summary>变换构件（EBC.DOC.ELEMENT_TRANSFORM2D / 3D）。必须在事务内执行。</summary>
++        EasyBimElementResult TransformElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            EasyBimTransform transform);
+     }
+ 
+     public enum EasyBimGatewayErrorCode
+     {
++        /// <summary>成功（仅用于结构化结果）。</summary>
++        None,
++
+         /// <summary>API 不可用（未连接 EasyBIM、stub、程序集未加载等）。</summary>
+         Unavailable,
+ 
+diff --git a/src/EasyBim.RhinoInside.Contracts/IEasyBimTransaction.cs b/src/EasyBim.RhinoInside.Contracts/IEasyBimTransaction.cs
+new file mode 100644
+index 0000000..55a3545
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Contracts/IEasyBimTransaction.cs
+@@ -0,0 +1,22 @@
++namespace EasyBim.RhinoInside.Contracts
++{
++    /// <summary>
++    /// 事务抽象。写方法必须携带事务；组件不接事务时自行开短事务并提交。
++    ///
++    /// 真实适配器建议映射：
++    ///   BeginTransaction → using (new GuiDB.Transaction(name))
++    ///   Commit           → 结束 using / TransManager.EndTransaction
++    ///   Rollback         → 丢弃事务，不提交
++    /// 具体 API 组合见 docs/GH-EasyBIM-Components.md 的 [待确认] 项。
++    /// </summary>
++    public interface IEasyBimTransaction
++    {
++        string Id { get; }
++
++        bool IsActive { get; }
++
++        EasyBimWriteResult Commit();
++
++        EasyBimWriteResult Rollback();
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimAddElementComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimAddElementComponent.cs
+new file mode 100644
+index 0000000..0b240c5
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimAddElementComponent.cs
+@@ -0,0 +1,192 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Add Element：把 Rhino 几何 + 参数创建为 EasyBIM 构件。
++    /// 未连接 Transaction 时自动开短事务并提交；连接时由外层事务提交/回滚。
++    /// </summary>
++    public sealed class EasyBimAddElementComponent : EasyBimComponentBase
++    {
++        public EasyBimAddElementComponent()
++            : base(
++                "EasyBIM Add Element",
++                "EB Add",
++                "创建 EasyBIM 构件：类别/类型 + Rhino 几何 + 参数。未接事务时自动使用短事务。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("e7b6c1d2-3f4a-4b8c-9d0e-5a6f7c8b9d01"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimTransaction(),
++                "Transaction",
++                "Tx",
++                "可选；连接 EasyBIM Transaction 时由外层提交/回滚，否则自动短事务",
++                GH_ParamAccess.item);
++            pManager[1].Optional = true;
++
++            pManager.AddTextParameter("Category", "Cat", "类别（DbElement.ClassName 或自定义类型名）", GH_ParamAccess.item);
++            pManager.AddTextParameter("Type", "Type", "类型显示名（DbElement.ClassCName，[待确认]）", GH_ParamAccess.item);
++            pManager.AddIntegerParameter("LayerId", "Layer", "目标图层 Id；-1 表示宿主默认图层", GH_ParamAccess.item, -1);
++            pManager.AddGeometryParameter(
++                "Geometry",
++                "Geo",
++                "Brep / Mesh / Curve / Point；Brep 会先网格化",
++                GH_ParamAccess.list);
++            pManager.AddTextParameter(
++                "Parameters",
++                "Params",
++                "初始参数，格式 key=value；可给多个",
++                GH_ParamAccess.list);
++            pManager[6].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "新建的 EasyBIM 构件",
++                GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "创建结果与降级信息", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            EasyBimTransactionGoo transactionGoo = null;
++            var category = string.Empty;
++            var typeName = string.Empty;
++            var layerId = -1;
++            var geometry = new List<GeometryBase>();
++            var parameterTexts = new List<string>();
++
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref transactionGoo);
++            DA.GetData(2, ref category);
++            DA.GetData(3, ref typeName);
++            DA.GetData(4, ref layerId);
++            DA.GetDataList(5, geometry);
++            DA.GetDataList(6, parameterTexts);
++
++            var parameters = new List<EasyBimParameter>();
++            string parameterError;
++            if (!TryParseParameters(parameterTexts, parameters, out parameterError))
++            {
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, parameterError);
++                DA.SetData(1, parameterError);
++                return;
++            }
++
++            var notes = new List<string>();
++            var contractGeometry = EasyBimRhinoGeometryConverter.Convert(geometry, 0.01, notes);
++            if (contractGeometry.IsEmpty)
++            {
++                var message = "没有可用几何。请连接 Brep / Mesh / Curve / Point；Brep 会先按 0.01 mm 容差网格化。";
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, message);
++                DA.SetData(1, message);
++                return;
++            }
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            EasyBimTransactionScope scope;
++            try
++            {
++                scope = EasyBimTransactionScope.Begin(document, transactionGoo);
++            }
++            catch (EasyBimGatewayException exception)
++            {
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, exception.Message);
++                DA.SetData(1, exception.Message);
++                return;
++            }
++
++            var draft = new EasyBimElementDraft(category, typeName, layerId, contractGeometry, parameters);
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.CreateElement(document, scope.Transaction, draft));
++            result = scope.Complete(result, "创建构件");
++
++            DA.SetData(1, result.ToString() + DescribeNotes(notes));
++
++            if (!result.Success || result.Element == null)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    result.Message + DescribeNotes(notes));
++                return;
++            }
++
++            DA.SetData(0, new EasyBimElementGoo(result.Element));
++            if (notes.Count > 0)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Warning,
++                    "几何转换有降级：" + string.Join("；", notes));
++            }
++        }
++
++        static bool TryParseParameters(
++            IEnumerable<string> texts,
++            IList<EasyBimParameter> parameters,
++            out string error)
++        {
++            error = null;
++            if (texts == null)
++                return true;
++
++            foreach (var text in texts)
++            {
++                if (string.IsNullOrEmpty(text) || text.Trim().Length == 0)
++                    continue;
++
++                var index = text.IndexOf('=');
++                if (index <= 0)
++                {
++                    error = "参数格式应为 key=value（例如 编号=A-01），收到：" + text;
++                    return false;
++                }
++
++                var key = text.Substring(0, index).Trim();
++                var value = text.Substring(index + 1).Trim();
++                if (key.Length == 0)
++                {
++                    error = "参数键不能为空：" + text;
++                    return false;
++                }
++
++                parameters.Add(new EasyBimParameter(key, value));
++            }
++
++            return true;
++        }
++
++        static string DescribeNotes(IList<string> notes)
++        {
++            if (notes == null || notes.Count == 0)
++                return string.Empty;
++
++            return "；几何降级 " + notes.Count + " 项：" + string.Join("；", notes);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimDeleteElementComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimDeleteElementComponent.cs
+new file mode 100644
+index 0000000..3e3d86b
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimDeleteElementComponent.cs
+@@ -0,0 +1,107 @@
++using System;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Delete Element：删除构件。未接事务时自动短事务并提交。
++    /// 失败返回 Success=false + 结构化信息，并回滚当前事务。
++    /// </summary>
++    public sealed class EasyBimDeleteElementComponent : EasyBimComponentBase
++    {
++        public EasyBimDeleteElementComponent()
++            : base(
++                "EasyBIM Delete Element",
++                "EB Delete",
++                "删除 EasyBIM 构件；未接事务时自动使用短事务。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("a2b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimTransaction(),
++                "Transaction",
++                "Tx",
++                "可选；连接 EasyBIM Transaction 时由外层提交/回滚，否则自动短事务",
++                GH_ParamAccess.item);
++            pManager[1].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "待删除的 EasyBIM 构件",
++                GH_ParamAccess.item);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddBooleanParameter("Success", "OK", "删除是否成功", GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "结构化结果与回滚信息", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            EasyBimTransactionGoo transactionGoo = null;
++            EasyBimElementGoo elementGoo = null;
++
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref transactionGoo);
++            DA.GetData(2, ref elementGoo);
++
++            var element = elementGoo == null ? null : elementGoo.Value;
++            if (element == null || !element.IsValid)
++            {
++                Fail(DA, "Element 输入为空或 UniqueId 无效。请连接 EasyBIM Query Elements / Selection / By UniqueId。");
++                return;
++            }
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            EasyBimTransactionScope scope;
++            try
++            {
++                scope = EasyBimTransactionScope.Begin(document, transactionGoo);
++            }
++            catch (EasyBimGatewayException exception)
++            {
++                Fail(DA, exception.Message);
++                return;
++            }
++
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.DeleteElement(document, scope.Transaction, element));
++            result = scope.Complete(result, "删除构件 " + element.UniqueId);
++
++            DA.SetData(0, result.Success);
++            DA.SetData(1, result.ToString());
++
++            if (!result.Success)
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, result.Message);
++        }
++
++        void Fail(IGH_DataAccess DA, string message)
++        {
++            DA.SetData(0, false);
++            DA.SetData(1, message);
++            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, message);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimElementByUniqueIdComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimElementByUniqueIdComponent.cs
+new file mode 100644
+index 0000000..b4d2b76
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimElementByUniqueIdComponent.cs
+@@ -0,0 +1,92 @@
++using System;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Element By UniqueId：按 UniqueId 查找构件。
++    /// 未找到时输出 Found=false 并给可操作 RuntimeError，不抛裸异常。
++    /// </summary>
++    public sealed class EasyBimElementByUniqueIdComponent : EasyBimComponentBase
++    {
++        public EasyBimElementByUniqueIdComponent()
++            : base(
++                "EasyBIM Element By UniqueId",
++                "EB ById",
++                "按 UniqueId 查找 EasyBIM 构件，输出可继续连接的构件引用。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("c4a2e3f1-6b0d-4c2e-9f31-2a7d5e8b1c40"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddTextParameter(
++                "UniqueId",
++                "Uid",
++                "EasyBIM 构件 UniqueId",
++                GH_ParamAccess.item);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "找到的 EasyBIM 构件；未找到时为空",
++                GH_ParamAccess.item);
++            pManager.AddBooleanParameter("Found", "Found", "是否找到", GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "查找结果", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            var uniqueId = string.Empty;
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref uniqueId);
++
++            if (string.IsNullOrEmpty(uniqueId))
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    "UniqueId 为空。请连接 EasyBIM Element Identity 的 UniqueId，或输入构件唯一标识。");
++                DA.SetData(1, false);
++                DA.SetData(2, "UniqueId 为空。");
++                return;
++            }
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.FindElementByUniqueId(document, uniqueId));
++
++            DA.SetData(1, result != null && result.Success);
++            DA.SetData(2, result == null ? "查找未返回结果。" : result.Message);
++
++            if (result == null || !result.Success || result.Element == null)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    result == null ? "查找构件失败：网关未返回结果。" : result.Message);
++                return;
++            }
++
++            DA.SetData(0, new EasyBimElementGoo(result.Element));
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSetParameterComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSetParameterComponent.cs
+new file mode 100644
+index 0000000..4ce8619
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimSetParameterComponent.cs
+@@ -0,0 +1,119 @@
++using System;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Set Parameter：写构件参数。未接事务时自动短事务并提交。
++    /// 失败返回 Success=false + 结构化错误码信息，并回滚当前事务。
++    /// </summary>
++    public sealed class EasyBimSetParameterComponent : EasyBimComponentBase
++    {
++        public EasyBimSetParameterComponent()
++            : base(
++                "EasyBIM Set Parameter",
++                "EB SetParam",
++                "写入 EasyBIM 构件参数；未接事务时自动使用短事务。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("f18c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimTransaction(),
++                "Transaction",
++                "Tx",
++                "可选；连接 EasyBIM Transaction 时由外层提交/回滚，否则自动短事务",
++                GH_ParamAccess.item);
++            pManager[1].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "目标 EasyBIM 构件",
++                GH_ParamAccess.item);
++            pManager.AddTextParameter("Key", "Key", "参数键", GH_ParamAccess.item);
++            pManager.AddTextParameter("Value", "Value", "参数值", GH_ParamAccess.item);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddBooleanParameter("Success", "OK", "写入是否成功", GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "结构化结果与回滚信息", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            EasyBimTransactionGoo transactionGoo = null;
++            EasyBimElementGoo elementGoo = null;
++            var key = string.Empty;
++            var value = string.Empty;
++
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref transactionGoo);
++            DA.GetData(2, ref elementGoo);
++            DA.GetData(3, ref key);
++            DA.GetData(4, ref value);
++
++            var element = elementGoo == null ? null : elementGoo.Value;
++            if (element == null || !element.IsValid)
++            {
++                Fail(DA, "Element 输入为空或 UniqueId 无效。请连接 EasyBIM Query Elements / Selection / By UniqueId。");
++                return;
++            }
++
++            if (string.IsNullOrEmpty(key))
++            {
++                Fail(DA, "参数 Key 不能为空。");
++                return;
++            }
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            EasyBimTransactionScope scope;
++            try
++            {
++                scope = EasyBimTransactionScope.Begin(document, transactionGoo);
++            }
++            catch (EasyBimGatewayException exception)
++            {
++                Fail(DA, exception.Message);
++                return;
++            }
++
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.SetParameter(document, scope.Transaction, element, key, value));
++            result = scope.Complete(result, "写参数 " + key);
++
++            DA.SetData(0, result.Success);
++            DA.SetData(1, result.ToString());
++
++            if (!result.Success)
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Error, result.Message);
++        }
++
++        void Fail(IGH_DataAccess DA, string message)
++        {
++            DA.SetData(0, false);
++            DA.SetData(1, message);
++            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, message);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransactionComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransactionComponent.cs
+new file mode 100644
+index 0000000..8fe18db
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransactionComponent.cs
+@@ -0,0 +1,183 @@
++using System;
++using System.Windows.Forms;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Transaction（实验性）：开始一个 EasyBIM 写事务，供下游写组件复用。
++    ///
++    /// GH 求解顺序不保证，事务组件必须放在写组件的上游/同一分支；
++    /// 若连线不可靠，可断开 Transaction 输入，让每个写组件自动使用短事务。
++    /// 右键菜单支持显式 Commit / Rollback；组件移除或求解异常时自动 Rollback。
++    /// </summary>
++    public sealed class EasyBimTransactionComponent : EasyBimComponentBase
++    {
++        IEasyBimTransaction transaction;
++        bool autoStart = true;
++        string state = "未开始";
++        string lastMessage = "尚未开始事务。";
++
++        public EasyBimTransactionComponent()
++            : base(
++                "EasyBIM Transaction",
++                "EB Tx",
++                "实验性：开始 EasyBIM 写事务；右键菜单可 Commit / Rollback。事务不能随 .ghx 保存。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("a7f73b4e-ab2d-4d7d-b667-91bc5181f816"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimTransaction(),
++                "Transaction",
++                "Tx",
++                "事务对象；连接到写组件的 Transaction 输入",
++                GH_ParamAccess.item);
++            pManager.AddTextParameter("TransactionId", "Id", "事务 Id（仅诊断）", GH_ParamAccess.item);
++            pManager.AddTextParameter("State", "State", "Active / Committed / RolledBack / Failed", GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "事务状态与最近一次操作信息", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            DA.GetData(0, ref documentGoo);
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++
++            try
++            {
++                if (autoStart && (transaction == null || !transaction.IsActive))
++                {
++                    transaction = EasyBimGatewayAccess.Call(gateway => gateway.BeginTransaction(document));
++                    state = "Active";
++                    lastMessage = "事务已开始：" + (transaction == null ? "（空）" : transaction.Id);
++                }
++            }
++            catch
++            {
++                TryRollback("开始事务失败");
++                throw;
++            }
++
++            DA.SetData(0, transaction == null ? null : new EasyBimTransactionGoo(transaction));
++            DA.SetData(1, transaction == null ? string.Empty : transaction.Id);
++            DA.SetData(2, state);
++            DA.SetData(3, lastMessage);
++        }
++
++        protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
++        {
++            base.AppendAdditionalComponentMenuItems(menu);
++
++            var active = transaction != null && transaction.IsActive;
++            Menu_AppendItem(menu, "提交事务（Commit）", OnCommit, active, false);
++            Menu_AppendItem(menu, "回滚事务（Rollback）", OnRollback, active, false);
++            Menu_AppendItem(menu, "回滚并重新开始（Restart）", OnRestart, true, false);
++        }
++
++        public override void RemovedFromDocument(GH_Document document)
++        {
++            TryRollback("组件移除");
++            base.RemovedFromDocument(document);
++        }
++
++        void OnCommit(object sender, EventArgs e)
++        {
++            if (transaction == null || !transaction.IsActive)
++            {
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "当前没有活动事务可提交。");
++                return;
++            }
++
++            var result = EasyBimGatewayAccess.Call(gateway => transaction.Commit());
++            lastMessage = result == null ? "提交未返回结果。" : result.Message;
++            state = result != null && result.Success ? "Committed" : "Failed";
++            if (result != null && result.Success)
++                autoStart = false;
++
++            if (result == null || !result.Success)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    result == null ? "提交事务失败：网关未返回结果。" : result.Message);
++            }
++
++            ExpireSolution(true);
++        }
++
++        void OnRollback(object sender, EventArgs e)
++        {
++            if (transaction == null || !transaction.IsActive)
++            {
++                AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "当前没有活动事务可回滚。");
++                return;
++            }
++
++            var result = EasyBimGatewayAccess.Call(gateway => transaction.Rollback());
++            lastMessage = result == null ? "回滚未返回结果。" : result.Message;
++            state = "RolledBack";
++            autoStart = false;
++
++            if (result == null || !result.Success)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    result == null ? "回滚事务失败：网关未返回结果。" : result.Message);
++            }
++
++            ExpireSolution(true);
++        }
++
++        void OnRestart(object sender, EventArgs e)
++        {
++            TryRollback("手动重新开始");
++            autoStart = true;
++            ExpireSolution(true);
++        }
++
++        void TryRollback(string reason)
++        {
++            try
++            {
++                if (transaction != null && transaction.IsActive)
++                {
++                    var result = EasyBimGatewayAccess.Call(gateway => transaction.Rollback());
++                    lastMessage = reason + "：" +
++                                  (result == null ? "回滚未返回结果。" : result.Message);
++                }
++                else
++                {
++                    lastMessage = reason + "：没有活动事务。";
++                }
++            }
++            catch (Exception exception)
++            {
++                lastMessage = reason + "：回滚失败 " + exception.Message;
++            }
++            finally
++            {
++                state = "RolledBack";
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransformElementComponent.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransformElementComponent.cs
+new file mode 100644
+index 0000000..01358ef
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/EasyBimTransformElementComponent.cs
+@@ -0,0 +1,134 @@
++using System;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters;
++using Grasshopper.Kernel;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Components
++{
++    /// <summary>
++    /// EasyBIM Transform Element：对构件应用 Rhino Transform。
++    /// 未接事务时自动短事务并提交；失败回滚当前事务并返回结构化错误。
++    /// </summary>
++    public sealed class EasyBimTransformElementComponent : EasyBimComponentBase
++    {
++        public EasyBimTransformElementComponent()
++            : base(
++                "EasyBIM Transform Element",
++                "EB Move",
++                "对 EasyBIM 构件应用 Rhino Transform（4×4 矩阵）。未接事务时自动使用短事务。")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("b3c4d5e6-f7a8-4b9c-8d0e-2f3a4b5c6d7e"); }
++        }
++
++        protected override void RegisterInputParams(GH_InputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimDocument(),
++                "Document",
++                "Doc",
++                "可选；不连接时使用宿主当前文档",
++                GH_ParamAccess.item);
++            pManager[0].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimTransaction(),
++                "Transaction",
++                "Tx",
++                "可选；连接 EasyBIM Transaction 时由外层提交/回滚，否则自动短事务",
++                GH_ParamAccess.item);
++            pManager[1].Optional = true;
++
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "待变换的 EasyBIM 构件",
++                GH_ParamAccess.item);
++            pManager.AddTransformParameter(
++                "Transform",
++                "Xform",
++                "Rhino Transform（4×4 矩阵）",
++                GH_ParamAccess.item);
++        }
++
++        protected override void RegisterOutputParams(GH_OutputParamManager pManager)
++        {
++            pManager.AddParameter(
++                new Param_EasyBimElement(),
++                "Element",
++                "E",
++                "变换后的构件引用（UniqueId 不变）",
++                GH_ParamAccess.item);
++            pManager.AddBooleanParameter("Success", "OK", "变换是否成功", GH_ParamAccess.item);
++            pManager.AddTextParameter("Report", "Report", "结构化结果与回滚信息", GH_ParamAccess.item);
++        }
++
++        protected override void SolveSafe(IGH_DataAccess DA)
++        {
++            EasyBimDocumentGoo documentGoo = null;
++            EasyBimTransactionGoo transactionGoo = null;
++            EasyBimElementGoo elementGoo = null;
++            var rhinoTransform = Transform.Identity;
++
++            DA.GetData(0, ref documentGoo);
++            DA.GetData(1, ref transactionGoo);
++            DA.GetData(2, ref elementGoo);
++            DA.GetData(3, ref rhinoTransform);
++
++            var element = elementGoo == null ? null : elementGoo.Value;
++            if (element == null || !element.IsValid)
++            {
++                Fail(DA, "Element 输入为空或 UniqueId 无效。请连接 EasyBIM Query Elements / Selection / By UniqueId。");
++                return;
++            }
++
++            var transform = new EasyBimTransform(
++                rhinoTransform.M00, rhinoTransform.M01, rhinoTransform.M02, rhinoTransform.M03,
++                rhinoTransform.M10, rhinoTransform.M11, rhinoTransform.M12, rhinoTransform.M13,
++                rhinoTransform.M20, rhinoTransform.M21, rhinoTransform.M22, rhinoTransform.M23,
++                rhinoTransform.M30, rhinoTransform.M31, rhinoTransform.M32, rhinoTransform.M33);
++
++            var document = EasyBimGatewayAccess.ResolveDocument(documentGoo);
++            EasyBimTransactionScope scope;
++            try
++            {
++                scope = EasyBimTransactionScope.Begin(document, transactionGoo);
++            }
++            catch (EasyBimGatewayException exception)
++            {
++                Fail(DA, exception.Message);
++                return;
++            }
++
++            var result = EasyBimGatewayAccess.Call(
++                gateway => gateway.TransformElement(document, scope.Transaction, element, transform));
++            result = scope.Complete(result, "变换构件 " + element.UniqueId);
++
++            DA.SetData(1, result.Success);
++            DA.SetData(2, result.ToString());
++
++            if (!result.Success || result.Element == null)
++            {
++                AddRuntimeMessage(
++                    GH_RuntimeMessageLevel.Error,
++                    result.Message);
++                return;
++            }
++
++            DA.SetData(0, new EasyBimElementGoo(result.Element));
++        }
++
++        void Fail(IGH_DataAccess DA, string message)
++        {
++            DA.SetData(1, false);
++            DA.SetData(2, message);
++            AddRuntimeMessage(GH_RuntimeMessageLevel.Error, message);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBim.RhinoInside.Grasshopper.EasyBim.csproj b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBim.RhinoInside.Grasshopper.EasyBim.csproj
+index 2333e8a..a5c05bb 100644
+--- a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBim.RhinoInside.Grasshopper.EasyBim.csproj
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBim.RhinoInside.Grasshopper.EasyBim.csproj
+@@ -18,6 +18,7 @@
+ 
+   <ItemGroup>
+     <Reference Include="System.Drawing" />
++    <Reference Include="System.Windows.Forms" />
+   </ItemGroup>
+ 
+   <Import Project="..\..\build\RhinoApi.targets" />
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
+index fb10277..061dbf5 100644
+--- a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimGhAssemblyInfo.cs
+@@ -21,7 +21,7 @@ namespace EasyBim.RhinoInside.Grasshopper.EasyBim
+ 
+         public override string Description
+         {
+-            get { return "EasyBIM 只读 GH 组件：文档、图层、构件查询、身份、参数、几何、选择集与 Brep→Mesh。"; }
++            get { return "EasyBIM GH 组件：文档/图层/查询/身份/参数/几何/选择集读取，以及事务、创建、写参数、删除、变换与 Brep→Mesh。"; }
+         }
+ 
+         public override Guid Id
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimRhinoGeometryConverter.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimRhinoGeometryConverter.cs
+new file mode 100644
+index 0000000..757b65c
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimRhinoGeometryConverter.cs
+@@ -0,0 +1,156 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim
++{
++    /// <summary>
++    /// Rhino 几何 → EasyBIM 中立几何 DTO。
++    /// Brep 先网格化（与 M0 相同的 MeshingParameters 路径），Curve 优先折线，Point 直接收集。
++    /// 该转换是有损的：Report 会记录不支持的类型。
++    /// </summary>
++    internal static class EasyBimRhinoGeometryConverter
++    {
++        internal static EasyBimGeometry Convert(
++            IEnumerable<GeometryBase> geometry,
++            double tolerance,
++            IList<string> notes)
++        {
++            var points = new List<EasyBimPoint3d>();
++            var curves = new List<EasyBimCurveData>();
++            var meshes = new List<EasyBimMeshData>();
++
++            if (geometry == null)
++                return new EasyBimGeometry(points, curves, meshes);
++
++            var meshing = new MeshingParameters(tolerance <= 0 ? 0.01 : tolerance)
++            {
++                SimplePlanes = true
++            };
++
++            foreach (var item in geometry)
++            {
++                if (item == null)
++                    continue;
++
++                var mesh = item as Mesh;
++                if (mesh != null)
++                {
++                    AddMesh(mesh, meshes, notes);
++                    continue;
++                }
++
++                var brep = item as Brep;
++                if (brep != null)
++                {
++                    if (!brep.IsValid)
++                    {
++                        notes.Add("Brep 无效，已跳过。");
++                        continue;
++                    }
++
++                    var brepMeshes = Mesh.CreateFromBrep(brep, meshing);
++                    if (brepMeshes == null || brepMeshes.Length == 0)
++                    {
++                        notes.Add("Brep 网格化失败，已跳过。");
++                        continue;
++                    }
++
++                    for (var i = 0; i < brepMeshes.Length; i++)
++                        AddMesh(brepMeshes[i], meshes, notes);
++
++                    continue;
++                }
++
++                var curve = item as Curve;
++                if (curve != null)
++                {
++                    AddCurve(curve, curves, notes);
++                    continue;
++                }
++
++                var point = item as Point;
++                if (point != null)
++                {
++                    points.Add(new EasyBimPoint3d(point.Location.X, point.Location.Y, point.Location.Z));
++                    continue;
++                }
++
++                notes.Add("不支持几何类型 " + item.GetType().Name + "，已跳过。");
++            }
++
++            return new EasyBimGeometry(points, curves, meshes);
++        }
++
++        static void AddMesh(Mesh mesh, IList<EasyBimMeshData> meshes, IList<string> notes)
++        {
++            if (mesh == null || !mesh.IsValid || mesh.Vertices.Count == 0 || mesh.Faces.Count == 0)
++            {
++                notes.Add("Mesh 为空或无效，已跳过。");
++                return;
++            }
++
++            var vertices = new List<EasyBimPoint3d>();
++            for (var i = 0; i < mesh.Vertices.Count; i++)
++            {
++                var vertex = mesh.Vertices[i];
++                vertices.Add(new EasyBimPoint3d(vertex.X, vertex.Y, vertex.Z));
++            }
++
++            var indices = new List<int>();
++            for (var i = 0; i < mesh.Faces.Count; i++)
++            {
++                var face = mesh.Faces[i];
++                indices.Add(face.A);
++                indices.Add(face.B);
++                indices.Add(face.C);
++
++                if (face.IsQuad)
++                {
++                    indices.Add(face.A);
++                    indices.Add(face.C);
++                    indices.Add(face.D);
++                }
++            }
++
++            meshes.Add(new EasyBimMeshData(vertices, indices));
++        }
++
++        static void AddCurve(Curve curve, IList<EasyBimCurveData> curves, IList<string> notes)
++        {
++            var points = new List<EasyBimPoint3d>();
++            bool closed;
++
++            Polyline polyline;
++            if (curve.TryGetPolyline(out polyline))
++            {
++                closed = polyline.IsClosed;
++                foreach (var point in polyline)
++                    points.Add(new EasyBimPoint3d(point.X, point.Y, point.Z));
++            }
++            else
++            {
++                closed = curve.IsClosed;
++                var sampled = curve.DivideByCount(32, true);
++                if (sampled != null)
++                {
++                    var parameters = sampled;
++                    for (var i = 0; i < parameters.Length; i++)
++                    {
++                        var point = curve.PointAt(parameters[i]);
++                        points.Add(new EasyBimPoint3d(point.X, point.Y, point.Z));
++                    }
++                }
++            }
++
++            if (points.Count < 2)
++            {
++                notes.Add("Curve 无法离散出至少 2 个点，已跳过。");
++                return;
++            }
++
++            curves.Add(new EasyBimCurveData(points, closed));
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimTransactionScope.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimTransactionScope.cs
+new file mode 100644
+index 0000000..0a03948
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/EasyBimTransactionScope.cs
+@@ -0,0 +1,137 @@
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim
++{
++    /// <summary>
++    /// 写组件的事务作用域：
++    ///   - 连接了 Transaction 输入：复用外层事务，成功不提交，失败回滚外层事务；
++    ///   - 未连接：自动开短事务，成功提交，失败回滚。
++    /// 所有提交/回滚都经 EasyBimGatewayAccess → GhUiThread 在宿主 UI 线程执行。
++    /// </summary>
++    internal sealed class EasyBimTransactionScope
++    {
++        EasyBimTransactionScope(IEasyBimTransaction transaction, bool owns)
++        {
++            Transaction = transaction;
++            Owns = owns;
++        }
++
++        public IEasyBimTransaction Transaction { get; }
++
++        public bool Owns { get; }
++
++        public static EasyBimTransactionScope Begin(
++            EasyBimDocumentInfo document,
++            EasyBimTransactionGoo transactionGoo)
++        {
++            if (transactionGoo != null && transactionGoo.Value != null)
++            {
++                var transaction = transactionGoo.Value;
++                if (!transaction.IsActive)
++                {
++                    throw new EasyBimGatewayException(
++                        EasyBimGatewayErrorCode.InvalidArgument,
++                        "传入的事务已提交或回滚。请重新求解 EasyBIM Transaction 组件，或断开 Transaction 输入改用自动事务。");
++                }
++
++                return new EasyBimTransactionScope(transaction, false);
++            }
++
++            var created = EasyBimGatewayAccess.Call(gateway => gateway.BeginTransaction(document));
++            if (created == null || !created.IsActive)
++            {
++                throw new EasyBimGatewayException(
++                    EasyBimGatewayErrorCode.ApiFailure,
++                    "无法开始 EasyBIM 事务：网关返回了空事务。请检查宿主事务 API（[待确认]）。");
++            }
++
++            return new EasyBimTransactionScope(created, true);
++        }
++
++        public EasyBimWriteResult Complete(EasyBimWriteResult result, string action)
++        {
++            if (result == null)
++                return EasyBimWriteResult.Fail(
++                    EasyBimGatewayErrorCode.ApiFailure,
++                    action + "失败：网关未返回结果。");
++
++            if (!result.Success)
++            {
++                var rollback = Rollback();
++                return EasyBimWriteResult.Fail(
++                    result.Code,
++                    result.Message + rollback);
++            }
++
++            if (!Owns)
++            {
++                return EasyBimWriteResult.Ok(
++                    action + "成功；事务由外层 EasyBIM Transaction 组件提交或回滚。");
++            }
++
++            var commit = EasyBimGatewayAccess.Call(gateway => Transaction.Commit());
++            if (commit != null && commit.Success)
++            {
++                return EasyBimWriteResult.Ok(
++                    action + "成功；自动事务已提交（" + Transaction.Id + "）。");
++            }
++
++            var commitMessage = commit == null ? "网关未返回提交结果。" : commit.Message;
++            var rollbackAfterCommitFailure = Rollback();
++            return EasyBimWriteResult.Fail(
++                commit == null ? EasyBimGatewayErrorCode.ApiFailure : commit.Code,
++                action + "已执行，但自动事务提交失败：" + commitMessage + rollbackAfterCommitFailure);
++        }
++
++        public EasyBimElementResult Complete(EasyBimElementResult result, string action)
++        {
++            if (result == null)
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.ApiFailure,
++                    action + "失败：网关未返回结果。");
++
++            if (!result.Success)
++            {
++                var rollback = Rollback();
++                return EasyBimElementResult.Fail(
++                    result.Code,
++                    result.Message + rollback);
++            }
++
++            if (!Owns)
++            {
++                return EasyBimElementResult.Ok(
++                    result.Element,
++                    action + "成功；事务由外层 EasyBIM Transaction 组件提交或回滚。");
++            }
++
++            var commit = EasyBimGatewayAccess.Call(gateway => Transaction.Commit());
++            if (commit != null && commit.Success)
++            {
++                return EasyBimElementResult.Ok(
++                    result.Element,
++                    action + "成功；自动事务已提交（" + Transaction.Id + "）。");
++            }
++
++            var commitMessage = commit == null ? "网关未返回提交结果。" : commit.Message;
++            var rollbackAfterCommitFailure = Rollback();
++            return EasyBimElementResult.Fail(
++                commit == null ? EasyBimGatewayErrorCode.ApiFailure : commit.Code,
++                action + "已执行，但自动事务提交失败：" + commitMessage + rollbackAfterCommitFailure);
++        }
++
++        string Rollback()
++        {
++            if (Transaction == null || !Transaction.IsActive)
++                return string.Empty;
++
++            var rollback = EasyBimGatewayAccess.Call(gateway => Transaction.Rollback());
++            if (rollback != null && rollback.Success)
++                return "；已回滚事务 " + Transaction.Id + "。";
++
++            return "；回滚事务 " + Transaction.Id + " 失败：" +
++                   (rollback == null ? "网关未返回回滚结果。" : rollback.Message);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Goo/EasyBimTransactionGoo.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Goo/EasyBimTransactionGoo.cs
+new file mode 100644
+index 0000000..ef56305
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Goo/EasyBimTransactionGoo.cs
+@@ -0,0 +1,112 @@
++using System;
++using EasyBim.RhinoInside.Contracts;
++using GH_IO.Serialization;
++using Grasshopper.Kernel.Types;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Goo
++{
++    /// <summary>
++    /// EasyBIM 事务 Goo。事务只在当前 GH 求解会话内有效，不能随 .ghx 保存：
++    /// 保存时只记录诊断用的 TransactionId，重新打开后 IsValid = false。
++    /// </summary>
++    public sealed class EasyBimTransactionGoo : GH_Goo<IEasyBimTransaction>
++    {
++        public EasyBimTransactionGoo()
++        {
++        }
++
++        public EasyBimTransactionGoo(IEasyBimTransaction value)
++            : base(value)
++        {
++        }
++
++        public override bool IsValid
++        {
++            get { return Value != null && Value.IsActive; }
++        }
++
++        public override string IsValidWhyNot
++        {
++            get
++            {
++                if (Value == null)
++                    return "事务为空或未开始。";
++                return Value.IsActive ? string.Empty : "事务已提交或回滚。";
++            }
++        }
++
++        public override string TypeName
++        {
++            get { return "EasyBIM Transaction"; }
++        }
++
++        public override string TypeDescription
++        {
++            get { return "EasyBIM 写事务（仅在当前 GH 会话内有效）"; }
++        }
++
++        public override IGH_Goo Duplicate()
++        {
++            return new EasyBimTransactionGoo(Value);
++        }
++
++        public override bool CastFrom(object source)
++        {
++            var goo = source as EasyBimTransactionGoo;
++            if (goo != null)
++            {
++                Value = goo.Value;
++                return true;
++            }
++
++            var transaction = source as IEasyBimTransaction;
++            if (transaction != null)
++            {
++                Value = transaction;
++                return true;
++            }
++
++            return false;
++        }
++
++        public override bool CastTo<Q>(ref Q target)
++        {
++            if (typeof(Q).IsAssignableFrom(typeof(IEasyBimTransaction)) && Value != null)
++            {
++                target = (Q)(object)Value;
++                return true;
++            }
++
++            if (typeof(Q) == typeof(string) && Value != null)
++            {
++                target = (Q)(object)Value.Id;
++                return true;
++            }
++
++            return false;
++        }
++
++        public override string ToString()
++        {
++            if (Value == null)
++                return "空 EasyBIM 事务";
++
++            return Value.Id + (Value.IsActive ? "（活动中）" : "（已结束）");
++        }
++
++        public override bool Write(GH_IWriter writer)
++        {
++            if (Value != null)
++                writer.SetString("transaction_id", Value.Id);
++
++            return true;
++        }
++
++        public override bool Read(GH_IReader reader)
++        {
++            // 事务不能跨进程/跨文档恢复，读回后必须由 EasyBIM Transaction 组件重新开始。
++            Value = null;
++            return true;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Parameters/Param_EasyBimTransaction.cs b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Parameters/Param_EasyBimTransaction.cs
+new file mode 100644
+index 0000000..1960eab
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper.EasyBim/Parameters/Param_EasyBimTransaction.cs
+@@ -0,0 +1,36 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Grasshopper.EasyBim.Goo;
++using Grasshopper.Kernel;
++
++namespace EasyBim.RhinoInside.Grasshopper.EasyBim.Parameters
++{
++    /// <summary>EasyBIM 事务参数。</summary>
++    public sealed class Param_EasyBimTransaction : GH_PersistentParam<EasyBimTransactionGoo>
++    {
++        public Param_EasyBimTransaction()
++            : base(
++                "EasyBIM Transaction",
++                "EB Tx",
++                "EasyBIM 写事务；不连接时写组件自动开短事务",
++                "EasyBIM",
++                "Primitive")
++        {
++        }
++
++        public override Guid ComponentGuid
++        {
++            get { return new Guid("d2cde5cd-227d-4398-adda-f72b22b8cabd"); }
++        }
++
++        protected override GH_GetterResult Prompt_Singular(ref EasyBimTransactionGoo value)
++        {
++            return GH_GetterResult.cancel;
++        }
++
++        protected override GH_GetterResult Prompt_Plural(ref List<EasyBimTransactionGoo> values)
++        {
++            return GH_GetterResult.cancel;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Interop/EasyBimGatewayProvider.cs b/src/EasyBim.RhinoInside.Interop/EasyBimGatewayProvider.cs
+index dbefbda..6d87451 100644
+--- a/src/EasyBim.RhinoInside.Interop/EasyBimGatewayProvider.cs
++++ b/src/EasyBim.RhinoInside.Interop/EasyBimGatewayProvider.cs
+@@ -43,7 +43,13 @@ namespace EasyBim.RhinoInside.Interop
+             if (EbapiEasyBimGateway.IsEbapiLoaded())
+                 return new EbapiEasyBimGateway();
+ 
+-            return new StubEasyBimGateway();
++            // Stub 必须显式启用，避免在真实 EasyBIM 进程里把内存模拟数据当成项目数据。
++            var useStub = string.Equals(
++                Environment.GetEnvironmentVariable("EASYBIM_USE_STUB"),
++                "1",
++                StringComparison.OrdinalIgnoreCase);
++
++            return new StubEasyBimGateway(useStub);
+         }
+     }
+ }
+diff --git a/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs b/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
+index cce44e3..154c6d5 100644
+--- a/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Interop/EbapiEasyBimGateway.cs
+@@ -117,6 +117,65 @@ namespace EasyBim.RhinoInside.Interop
+                 "选择集读取尚未实现。[待确认] 需确认 UserInterface.GetSelectedElements() 在 GH 求解线程上的可调用性与返回类型。");
+         }
+ 
++        public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo document)
++        {
++            throw NotImplemented(
++                "事务尚未实现。[待确认] 公开签名为 GuiDB.Transaction.#ctor(string) / Dispose（Dispose 提交）、" +
++                "TransManager.StartTransaction/EndTransaction；需真机确认 Commit 与 Rollback 的对应调用组合。");
++        }
++
++        public EasyBimElementResult FindElementByUniqueId(EasyBimDocumentInfo document, string uniqueId)
++        {
++            return EasyBimElementResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "按 UniqueId 查找尚未实现。[待确认] 需确认 Document 是否提供按 UniqueId 直接检索的公开方法，或只能遍历 GetElements。");
++        }
++
++        public EasyBimElementResult CreateElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementDraft draft)
++        {
++            return EasyBimElementResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "创建构件尚未实现。[待确认] 需确认 Document.AddElement(DbElement, View) 的 DbElement 子类构造、" +
++                "视图解析、图层与参数写入顺序；必须在 GuiDB.Transaction 内执行。");
++        }
++
++        public EasyBimWriteResult SetParameter(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            string key,
++            string value)
++        {
++            return EasyBimWriteResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "写参数尚未实现。[待确认] 公开资料只提到 GetElementProperties 字典，未给出 setter / CustomParam 写入签名。");
++        }
++
++        public EasyBimWriteResult DeleteElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element)
++        {
++            return EasyBimWriteResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "删除构件尚未实现。[待确认] 需确认 Document.RemoveElement(DbElement) 的实例获取方式与事务/撤销行为。");
++        }
++
++        public EasyBimElementResult TransformElement(
++            EasyBimDocumentInfo document,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            EasyBimTransform transform)
++        {
++            return EasyBimElementResult.Fail(
++                EasyBimGatewayErrorCode.NotImplemented,
++                "变换构件尚未实现。[待确认] 2D 用 MoveElements/RotateElements/MirrorElements（角度为度），" +
++                "3D 用 Element_TRANSFORM3D；需确认 4×4 矩阵到 EasyBIM 原生变换的映射，以及重算范围 ActivateType。");
++        }
++
+         static EasyBimGatewayException NotImplemented(string message)
+         {
+             return new EasyBimGatewayException(EasyBimGatewayErrorCode.NotImplemented, message);
+diff --git a/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs b/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
+index 8ca78af..f189fe9 100644
+--- a/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
++++ b/src/EasyBim.RhinoInside.Interop/StubEasyBimGateway.cs
+@@ -5,78 +5,690 @@ using EasyBim.RhinoInside.Contracts;
+ namespace EasyBim.RhinoInside.Interop
+ {
+     /// <summary>
+-    /// 编译/无宿主环境下的占位网关。任何取数调用都会给出可操作的 Unavailable 错误，
+-    /// 不会静默返回空集合，避免 GH 定义把“未连接 EasyBIM”误判为“项目里没有构件”。
++    /// 内存模拟网关：不连接 EasyBIM，所有数据只存在于当前进程。
++    /// 用途：
++    ///   1) Linux/CI 下的编译与逻辑验证；
++    ///   2) harness --write-smoke 验证创建/改参数/删除/变换/回滚；
++    ///   3) 无 EasyBIM 时的 GH 连线演练。
++    ///
++    /// 注意：数据不是 EasyBIM 项目数据，Document.Title 已显式标记为 Stub。
+     /// </summary>
+     public sealed class StubEasyBimGateway : IEasyBimGateway
+     {
+         public const string DefaultMessage =
+-            "EasyBIM API 不可用：当前使用编译占位网关（Stub）。" +
+-            "请在 Windows 上启动 EasyBIM 宿主并加载本插件，或在独立 Rhino 中通过 " +
+-            "EasyBimGatewayProvider.Register(...) 注入可用的 IEasyBimGateway 实现。";
++            "Stub 内存网关已启用：数据仅存在于当前进程，不是 EasyBIM 项目数据。";
++
++        public const string DisabledMessage =
++            "EasyBIM API 不可用，且 Stub 内存网关未启用。" +
++            "如需在无 EasyBIM 环境验证 GH 连线，请设置环境变量 EASYBIM_USE_STUB=1，" +
++            "或通过 EasyBimGatewayProvider.Register(new StubEasyBimGateway()) 显式注入。";
++
++        readonly bool available;
++        readonly object gate = new object();
++        readonly Dictionary<string, StubElement> elements =
++            new Dictionary<string, StubElement>(StringComparer.Ordinal);
++        readonly List<StubTransaction> transactions = new List<StubTransaction>();
++        readonly HashSet<string> selection = new HashSet<string>(StringComparer.Ordinal);
++
++        readonly EasyBimDocumentInfo document = new EasyBimDocumentInfo(
++            "stub-document",
++            "Stub 内存项目（非 EasyBIM 数据）",
++            string.Empty,
++            "stub");
++
++        int nextElementId;
++        int nextTransactionId;
++
++        public StubEasyBimGateway()
++            : this(true)
++        {
++        }
++
++        public StubEasyBimGateway(bool available)
++        {
++            this.available = available;
++        }
+ 
+         public string Name
+         {
+-            get { return "Stub"; }
++            get { return available ? "Stub（内存）" : "Stub（未启用）"; }
+         }
+ 
+         public bool IsAvailable
+         {
+-            get { return false; }
++            get { return available; }
+         }
+ 
+         public string AvailabilityMessage
+         {
+-            get { return DefaultMessage; }
++            get { return available ? DefaultMessage : DisabledMessage; }
+         }
+ 
+         public EasyBimDocumentInfo GetCurrentDocument()
+         {
+-            throw Unavailable();
++            return document;
+         }
+ 
+-        public IReadOnlyList<EasyBimLayer> GetLayers(EasyBimDocumentInfo document)
++        public IReadOnlyList<EasyBimLayer> GetLayers(EasyBimDocumentInfo documentInfo)
+         {
+-            throw Unavailable();
++            return new List<EasyBimLayer>
++            {
++                new EasyBimLayer(0, "0-未分类", "通用"),
++                new EasyBimLayer(1, "建筑", "建筑"),
++                new EasyBimLayer(2, "结构", "结构")
++            };
+         }
+ 
+         public IReadOnlyList<EasyBimElementRef> QueryElements(
+-            EasyBimDocumentInfo document,
++            EasyBimDocumentInfo documentInfo,
+             EasyBimElementQuery query)
+         {
+-            throw Unavailable();
++            lock (gate)
++            {
++                var result = new List<EasyBimElementRef>();
++                var ids = new List<string>(elements.Keys);
++                ids.Sort(StringComparer.Ordinal);
++
++                for (var i = 0; i < ids.Count; i++)
++                {
++                    var element = elements[ids[i]];
++                    if (query != null && !Matches(element, query))
++                        continue;
++
++                    result.Add(element.Ref);
++                    if (query != null && query.Limit > 0 && result.Count >= query.Limit)
++                        break;
++                }
++
++                return result;
++            }
+         }
+ 
+         public EasyBimElementRef GetElementIdentity(
+-            EasyBimDocumentInfo document,
++            EasyBimDocumentInfo documentInfo,
+             EasyBimElementRef element)
+         {
+-            throw Unavailable();
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    throw new EasyBimGatewayException(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，可能已被删除或事务已回滚。");
++                }
++
++                return found.Ref;
++            }
+         }
+ 
+         public IReadOnlyList<EasyBimParameter> GetParameters(
+-            EasyBimDocumentInfo document,
++            EasyBimDocumentInfo documentInfo,
+             EasyBimElementRef element)
+         {
+-            throw Unavailable();
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    throw new EasyBimGatewayException(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，无法读取参数。");
++                }
++
++                return new List<EasyBimParameter>(found.Parameters);
++            }
+         }
+ 
+         public EasyBimGeometry GetGeometry(
+-            EasyBimDocumentInfo document,
++            EasyBimDocumentInfo documentInfo,
+             EasyBimElementRef element,
+             EasyBimGeometryOptions options)
+         {
+-            throw Unavailable();
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    throw new EasyBimGatewayException(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，无法读取几何。");
++                }
++
++                var includePoints = options == null || options.IncludePoints;
++                var includeCurves = options == null || options.IncludeCurves;
++                var includeMeshes = options == null || options.IncludeMeshes;
++
++                return new EasyBimGeometry(
++                    includePoints ? found.Points : null,
++                    includeCurves ? found.Curves : null,
++                    includeMeshes ? found.Meshes : null);
++            }
++        }
++
++        public IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo documentInfo)
++        {
++            lock (gate)
++            {
++                var result = new List<EasyBimElementRef>();
++                foreach (var id in selection)
++                {
++                    StubElement element;
++                    if (elements.TryGetValue(id, out element))
++                        result.Add(element.Ref);
++                }
++
++                return result;
++            }
++        }
++
++        public IEasyBimTransaction BeginTransaction(EasyBimDocumentInfo documentInfo)
++        {
++            lock (gate)
++            {
++                nextTransactionId++;
++                var transaction = new StubTransaction(
++                    this,
++                    "stub-tx-" + nextTransactionId.ToString("D3"),
++                    SnapshotElements());
++
++                transactions.Add(transaction);
++                return transaction;
++            }
++        }
++
++        public EasyBimElementResult FindElementByUniqueId(
++            EasyBimDocumentInfo documentInfo,
++            string uniqueId)
++        {
++            if (string.IsNullOrEmpty(uniqueId))
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "UniqueId 不能为空。");
++            }
++
++            lock (gate)
++            {
++                StubElement element;
++                if (!elements.TryGetValue(uniqueId, out element))
++                {
++                    return EasyBimElementResult.Fail(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到 UniqueId 为 " + uniqueId + " 的构件。" +
++                        "请检查该构件是否已被删除，或先用 EasyBIM Query Elements 查询。");
++                }
++
++                return EasyBimElementResult.Ok(element.Ref, "找到构件 " + uniqueId + "。");
++            }
++        }
++
++        public EasyBimElementResult CreateElement(
++            EasyBimDocumentInfo documentInfo,
++            IEasyBimTransaction transaction,
++            EasyBimElementDraft draft)
++        {
++            if (documentInfo == null || !documentInfo.IsValid)
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.NoDocument,
++                    "没有有效的 EasyBIM 文档，无法创建构件。");
++            }
++
++            if (draft == null)
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "构件草稿为空。");
++            }
++
++            if (string.IsNullOrEmpty(draft.Category) && string.IsNullOrEmpty(draft.TypeName))
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "类别与类型至少填写一个，否则无法创建构件。");
++            }
++
++            if (draft.Geometry == null || draft.Geometry.IsEmpty)
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "构件几何为空。请至少连接一个 Brep、Mesh、Curve 或 Point。");
++            }
++
++            StubTransaction stubTransaction;
++            EasyBimWriteResult transactionError;
++            if (!TryGetTransaction(transaction, out stubTransaction, out transactionError))
++                return EasyBimElementResult.Fail(transactionError.Code, transactionError.Message);
++
++            lock (gate)
++            {
++                nextElementId++;
++                var uniqueId = "stub-el-" + nextElementId.ToString("D4");
++                var layerId = draft.LayerId;
++                var element = new StubElement
++                {
++                    Ref = new EasyBimElementRef(
++                        uniqueId,
++                        documentInfo.DocumentId,
++                        draft.Category,
++                        draft.TypeName,
++                        layerId,
++                        LayerName(layerId)),
++                    Points = new List<EasyBimPoint3d>(draft.Geometry.Points),
++                    Curves = new List<EasyBimCurveData>(draft.Geometry.Curves),
++                    Meshes = new List<EasyBimMeshData>(draft.Geometry.Meshes),
++                    Parameters = new List<EasyBimParameter>(draft.Parameters)
++                };
++
++                elements[uniqueId] = element;
++                return EasyBimElementResult.Ok(element.Ref, "已创建构件 " + uniqueId + "。");
++            }
++        }
++
++        public EasyBimWriteResult SetParameter(
++            EasyBimDocumentInfo documentInfo,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            string key,
++            string value)
++        {
++            if (string.IsNullOrEmpty(key))
++            {
++                return EasyBimWriteResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "参数 Key 不能为空。");
++            }
++
++            StubTransaction stubTransaction;
++            EasyBimWriteResult transactionError;
++            if (!TryGetTransaction(transaction, out stubTransaction, out transactionError))
++                return transactionError;
++
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，无法写参数。");
++                }
++
++                var index = FindParameterIndex(found, key);
++                var parameter = new EasyBimParameter(key, value);
++                if (index >= 0)
++                    found.Parameters[index] = parameter;
++                else
++                    found.Parameters.Add(parameter);
++
++                return EasyBimWriteResult.Ok(
++                    "构件 " + found.Ref.UniqueId + " 的参数 " + key + " 已写入。");
++            }
++        }
++
++        public EasyBimWriteResult DeleteElement(
++            EasyBimDocumentInfo documentInfo,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element)
++        {
++            StubTransaction stubTransaction;
++            EasyBimWriteResult transactionError;
++            if (!TryGetTransaction(transaction, out stubTransaction, out transactionError))
++                return transactionError;
++
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，无法删除。");
++                }
++
++                elements.Remove(found.Ref.UniqueId);
++                selection.Remove(found.Ref.UniqueId);
++                return EasyBimWriteResult.Ok("已删除构件 " + found.Ref.UniqueId + "。");
++            }
+         }
+ 
+-        public IReadOnlyList<EasyBimElementRef> GetSelection(EasyBimDocumentInfo document)
++        public EasyBimElementResult TransformElement(
++            EasyBimDocumentInfo documentInfo,
++            IEasyBimTransaction transaction,
++            EasyBimElementRef element,
++            EasyBimTransform transform)
+         {
+-            throw Unavailable();
++            if (transform == null)
++            {
++                return EasyBimElementResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "Transform 为空。请连接 Rhino Transform。");
++            }
++
++            StubTransaction stubTransaction;
++            EasyBimWriteResult transactionError;
++            if (!TryGetTransaction(transaction, out stubTransaction, out transactionError))
++                return EasyBimElementResult.Fail(transactionError.Code, transactionError.Message);
++
++            lock (gate)
++            {
++                var found = Find(element);
++                if (found == null)
++                {
++                    return EasyBimElementResult.Fail(
++                        EasyBimGatewayErrorCode.NotFound,
++                        "找不到构件 " + Describe(element) + "，无法变换。");
++                }
++
++                var points = new List<EasyBimPoint3d>();
++                for (var i = 0; i < found.Points.Count; i++)
++                    points.Add(transform.TransformPoint(found.Points[i]));
++
++                var curves = new List<EasyBimCurveData>();
++                for (var i = 0; i < found.Curves.Count; i++)
++                {
++                    var curve = found.Curves[i];
++                    var transformed = new List<EasyBimPoint3d>();
++                    for (var p = 0; p < curve.Points.Count; p++)
++                        transformed.Add(transform.TransformPoint(curve.Points[p]));
++
++                    curves.Add(new EasyBimCurveData(transformed, curve.Closed));
++                }
++
++                var meshes = new List<EasyBimMeshData>();
++                for (var i = 0; i < found.Meshes.Count; i++)
++                {
++                    var mesh = found.Meshes[i];
++                    var transformed = new List<EasyBimPoint3d>();
++                    for (var v = 0; v < mesh.Vertices.Count; v++)
++                        transformed.Add(transform.TransformPoint(mesh.Vertices[v]));
++
++                    meshes.Add(new EasyBimMeshData(transformed, mesh.FaceIndices));
++                }
++
++                found.Points = points;
++                found.Curves = curves;
++                found.Meshes = meshes;
++
++                return EasyBimElementResult.Ok(
++                    found.Ref,
++                    "构件 " + found.Ref.UniqueId + " 已完成变换。");
++            }
++        }
++
++        /// <summary>测试辅助：清空内存表、选择集与事务。</summary>
++        public void ResetForTesting()
++        {
++            lock (gate)
++            {
++                for (var i = 0; i < transactions.Count; i++)
++                    transactions[i].Deactivate();
++
++                transactions.Clear();
++                elements.Clear();
++                selection.Clear();
++                nextElementId = 0;
++                nextTransactionId = 0;
++            }
+         }
+ 
+-        static EasyBimGatewayException Unavailable()
++        /// <summary>测试辅助：设置当前选择集。</summary>
++        public void SetSelectionForTesting(IEnumerable<string> uniqueIds)
+         {
+-            return new EasyBimGatewayException(EasyBimGatewayErrorCode.Unavailable, DefaultMessage);
++            lock (gate)
++            {
++                selection.Clear();
++                if (uniqueIds == null)
++                    return;
++
++                foreach (var uniqueId in uniqueIds)
++                {
++                    if (!string.IsNullOrEmpty(uniqueId))
++                        selection.Add(uniqueId);
++                }
++            }
++        }
++
++        private EasyBimWriteResult CommitTransaction(StubTransaction transaction)
++        {
++            lock (gate)
++            {
++                if (transaction == null || !transaction.IsActive)
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.InvalidArgument,
++                        "事务已结束，无法再次提交。");
++                }
++
++                if (!transactions.Remove(transaction))
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.InvalidArgument,
++                        "事务 " + transaction.Id + " 不属于当前网关或已结束。");
++                }
++
++                transaction.Deactivate();
++                return EasyBimWriteResult.Ok("事务 " + transaction.Id + " 已提交。");
++            }
++        }
++
++        private EasyBimWriteResult RollbackTransaction(StubTransaction transaction)
++        {
++            lock (gate)
++            {
++                if (transaction == null || !transaction.IsActive)
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.InvalidArgument,
++                        "事务已结束，无法回滚。");
++                }
++
++                var index = transactions.IndexOf(transaction);
++                if (index < 0)
++                {
++                    return EasyBimWriteResult.Fail(
++                        EasyBimGatewayErrorCode.InvalidArgument,
++                        "事务 " + transaction.Id + " 不属于当前网关或已结束。");
++                }
++
++                RestoreElements(transaction.Snapshot);
++
++                // 回滚会同时作废该事务之后开启的嵌套事务。
++                for (var i = transactions.Count - 1; i >= index; i--)
++                {
++                    transactions[i].Deactivate();
++                    transactions.RemoveAt(i);
++                }
++
++                return EasyBimWriteResult.Ok("事务 " + transaction.Id + " 已回滚。");
++            }
++        }
++
++        bool TryGetTransaction(
++            IEasyBimTransaction transaction,
++            out StubTransaction stubTransaction,
++            out EasyBimWriteResult error)
++        {
++            stubTransaction = transaction as StubTransaction;
++            if (stubTransaction == null)
++            {
++                error = EasyBimWriteResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "写操作必须携带由当前 StubEasyBimGateway 开启的事务。");
++                return false;
++            }
++
++            if (!ReferenceEquals(stubTransaction.Owner, this))
++            {
++                error = EasyBimWriteResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "事务 " + stubTransaction.Id + " 属于另一个网关实例。");
++                return false;
++            }
++
++            if (!stubTransaction.IsActive)
++            {
++                error = EasyBimWriteResult.Fail(
++                    EasyBimGatewayErrorCode.InvalidArgument,
++                    "事务 " + stubTransaction.Id + " 已提交或回滚，请重新求解 EasyBIM Transaction 组件。");
++                return false;
++            }
++
++            error = null;
++            return true;
++        }
++
++        StubElement Find(EasyBimElementRef element)
++        {
++            if (element == null || string.IsNullOrEmpty(element.UniqueId))
++                return null;
++
++            StubElement found;
++            return elements.TryGetValue(element.UniqueId, out found) ? found : null;
++        }
++
++        static int FindParameterIndex(StubElement element, string key)
++        {
++            for (var i = 0; i < element.Parameters.Count; i++)
++            {
++                if (string.Equals(element.Parameters[i].Key, key, StringComparison.OrdinalIgnoreCase))
++                    return i;
++            }
++
++            return -1;
++        }
++
++        static bool Matches(StubElement element, EasyBimElementQuery query)
++        {
++            if (!MatchesAny(element.Ref.Category, query.Categories))
++                return false;
++
++            if (!MatchesAny(element.Ref.LayerName, query.Layers))
++                return false;
++
++            if (!MatchesAny(element.Ref.TypeName, query.Types))
++                return false;
++
++            foreach (var filter in query.Parameters)
++            {
++                var index = FindParameterIndex(element, filter.Key);
++                if (index < 0)
++                    return false;
++
++                if (!string.Equals(element.Parameters[index].Value, filter.Value, StringComparison.Ordinal))
++                    return false;
++            }
++
++            return true;
++        }
++
++        static bool MatchesAny(string value, IReadOnlyList<string> filters)
++        {
++            if (filters == null || filters.Count == 0)
++                return true;
++
++            for (var i = 0; i < filters.Count; i++)
++            {
++                if (string.Equals(value, filters[i], StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++
++        static string LayerName(int layerId)
++        {
++            if (layerId == 1)
++                return "建筑";
++            if (layerId == 2)
++                return "结构";
++            return "0-未分类";
++        }
++
++        static string Describe(EasyBimElementRef element)
++        {
++            return element == null || string.IsNullOrEmpty(element.UniqueId)
++                ? "（空引用）"
++                : element.UniqueId;
++        }
++
++        Dictionary<string, StubElement> SnapshotElements()
++        {
++            var snapshot = new Dictionary<string, StubElement>(StringComparer.Ordinal);
++            foreach (var pair in elements)
++                snapshot[pair.Key] = pair.Value.Clone();
++
++            return snapshot;
++        }
++
++        void RestoreElements(Dictionary<string, StubElement> snapshot)
++        {
++            elements.Clear();
++            foreach (var pair in snapshot)
++                elements[pair.Key] = pair.Value.Clone();
++        }
++
++        sealed class StubElement
++        {
++            public EasyBimElementRef Ref;
++            public List<EasyBimPoint3d> Points;
++            public List<EasyBimCurveData> Curves;
++            public List<EasyBimMeshData> Meshes;
++            public List<EasyBimParameter> Parameters;
++
++            public StubElement Clone()
++            {
++                return new StubElement
++                {
++                    Ref = Ref,
++                    Points = new List<EasyBimPoint3d>(Points),
++                    Curves = new List<EasyBimCurveData>(Curves),
++                    Meshes = new List<EasyBimMeshData>(Meshes),
++                    Parameters = new List<EasyBimParameter>(Parameters)
++                };
++            }
++        }
++
++        sealed class StubTransaction : IEasyBimTransaction
++        {
++            bool active = true;
++
++            public StubTransaction(
++                StubEasyBimGateway owner,
++                string id,
++                Dictionary<string, StubElement> snapshot)
++            {
++                Owner = owner;
++                Id = id;
++                Snapshot = snapshot;
++            }
++
++            public StubEasyBimGateway Owner { get; }
++
++            public Dictionary<string, StubElement> Snapshot { get; }
++
++            public string Id { get; }
++
++            public bool IsActive
++            {
++                get { return active; }
++            }
++
++            public EasyBimWriteResult Commit()
++            {
++                return Owner.CommitTransaction(this);
++            }
++
++            public EasyBimWriteResult Rollback()
++            {
++                return Owner.RollbackTransaction(this);
++            }
++
++            public void Deactivate()
++            {
++                active = false;
++            }
+         }
+     }
+ }
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj b/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
+index a318f58..b1d63de 100644
+--- a/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
++++ b/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
+@@ -10,6 +10,8 @@
+   <ItemGroup>
+     <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+     <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
++    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Contracts\EasyBim.RhinoInside.Contracts.csproj" />
++    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Interop\EasyBim.RhinoInside.Interop.csproj" />
+     <Reference Include="System.Windows.Forms" />
+   </ItemGroup>
+ 
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/Program.cs b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+index 15fa092..faeefa3 100644
+--- a/tools/EasyBim.RhinoInside.GhHarness/Program.cs
++++ b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+@@ -44,6 +44,12 @@ namespace EasyBim.RhinoInside.GhHarness
+ 
+         static int Run(string[] args)
+         {
++            if (Array.IndexOf(args, "--write-smoke") >= 0)
++            {
++                // 不启动 RhinoCore / Grasshopper：只验证 Stub 网关的写回与事务语义。
++                return WriteSmoke.Run();
++            }
++
+             var iterations = DefaultIterations;
+             var bake = false;
+             var loadExternalLibraries = true;
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/WriteSmoke.cs b/tools/EasyBim.RhinoInside.GhHarness/WriteSmoke.cs
+new file mode 100644
+index 0000000..3a88dfa
+--- /dev/null
++++ b/tools/EasyBim.RhinoInside.GhHarness/WriteSmoke.cs
+@@ -0,0 +1,231 @@
++using System;
++using System.Collections.Generic;
++using EasyBim.RhinoInside.Contracts;
++using EasyBim.RhinoInside.Interop;
++
++namespace EasyBim.RhinoInside.GhHarness
++{
++    /// <summary>
++    /// 无 Rhino、无 EasyBIM 的写回逻辑 smoke：
++    /// 查询 → 改参数 → 读回 → 变换 → 删除，并验证失败路径与事务回滚。
++    /// 直接使用 StubEasyBimGateway，可在 Linux 上以 net8 驱动运行同一份源码。
++    /// </summary>
++    internal static class WriteSmoke
++    {
++        public static int Run()
++        {
++            Console.WriteLine("== EasyBIM 写回 Smoke（Stub 内存网关，无 Rhino） ==");
++
++            var failures = 0;
++            var checks = 0;
++            var gateway = new StubEasyBimGateway();
++
++            var document = gateway.GetCurrentDocument();
++            Check(ref checks, ref failures, "文档可用", document != null && document.IsValid);
++            Check(ref checks, ref failures, "Stub 文档已标记", document.Title.IndexOf("Stub", StringComparison.OrdinalIgnoreCase) >= 0);
++            Check(ref checks, ref failures, "初始查询为空", gateway.QueryElements(document, new EasyBimElementQuery()).Count == 0);
++            Check(ref checks, ref failures, "图层列表非空", gateway.GetLayers(document).Count > 0);
++
++            var draft = new EasyBimElementDraft(
++                "TestWall",
++                "测试墙",
++                1,
++                new EasyBimGeometry(
++                    new[]
++                    {
++                        new EasyBimPoint3d(0, 0, 0),
++                        new EasyBimPoint3d(1000, 0, 0),
++                        new EasyBimPoint3d(1000, 0, 3000),
++                        new EasyBimPoint3d(0, 0, 3000)
++                    },
++                    new[]
++                    {
++                        new EasyBimCurveData(
++                            new[]
++                            {
++                                new EasyBimPoint3d(0, 0, 0),
++                                new EasyBimPoint3d(1000, 0, 0),
++                                new EasyBimPoint3d(1000, 0, 3000),
++                                new EasyBimPoint3d(0, 0, 3000)
++                            },
++                            true)
++                    },
++                    null),
++                new[]
++                {
++                    new EasyBimParameter("编号", "A-01"),
++                    new EasyBimParameter("高度", "3000")
++                });
++
++            // 1. 创建（短事务）
++            var createTransaction = gateway.BeginTransaction(document);
++            var created = gateway.CreateElement(document, createTransaction, draft);
++            var createCommit = createTransaction.Commit();
++            Check(ref checks, ref failures, "创建构件", created.Success && created.Element != null);
++            Check(ref checks, ref failures, "创建事务提交", createCommit.Success && !createTransaction.IsActive);
++            if (!created.Success || created.Element == null)
++            {
++                Console.WriteLine("创建失败，后续用例无法继续。");
++                PrintSummary(checks, failures);
++                return 1;
++            }
++
++            var element = created.Element;
++            var uniqueId = element.UniqueId;
++
++            // 2. 按 UniqueId 查找 + 查询筛选
++            var found = gateway.FindElementByUniqueId(document, uniqueId);
++            Check(ref checks, ref failures, "按 UniqueId 查找", found.Success && found.Element != null);
++
++            var query = new EasyBimElementQuery(
++                new[] { "TestWall" },
++                new[] { "建筑" },
++                new[] { "测试墙" },
++                new Dictionary<string, string> { { "编号", "A-01" } },
++                0);
++            Check(ref checks, ref failures, "按类别/图层/类型/参数查询", gateway.QueryElements(document, query).Count == 1);
++
++            // 3. 改参数 + 读回
++            var parameterTransaction = gateway.BeginTransaction(document);
++            var setParameter = gateway.SetParameter(document, parameterTransaction, element, "编号", "A-02");
++            var parameterCommit = parameterTransaction.Commit();
++            Check(ref checks, ref failures, "写参数", setParameter.Success);
++            Check(ref checks, ref failures, "写参数事务提交", parameterCommit.Success);
++
++            var parameters = gateway.GetParameters(document, element);
++            Check(ref checks, ref failures, "读回参数值", FindValue(parameters, "编号") == "A-02");
++
++            var oldQuery = new EasyBimElementQuery(
++                null, null, null,
++                new Dictionary<string, string> { { "编号", "A-01" } },
++                0);
++            Check(ref checks, ref failures, "旧参数值查询不再匹配", gateway.QueryElements(document, oldQuery).Count == 0);
++
++            // 4. 变换 + 几何读回
++            var transformTransaction = gateway.BeginTransaction(document);
++            var transformed = gateway.TransformElement(
++                document,
++                transformTransaction,
++                element,
++                EasyBimTransform.Translation(1000, 0, 0));
++            var transformCommit = transformTransaction.Commit();
++            Check(ref checks, ref failures, "变换构件", transformed.Success && transformed.Element != null);
++            Check(ref checks, ref failures, "变换事务提交", transformCommit.Success);
++
++            var geometry = gateway.GetGeometry(document, element, new EasyBimGeometryOptions());
++            Check(
++                ref checks,
++                ref failures,
++                "变换后坐标",
++                geometry.Points.Count > 0 && Math.Abs(geometry.Points[0].X - 1000) < 1e-9);
++
++            // 5. 失败路径：写不存在的构件返回结构化 NotFound
++            var missing = new EasyBimElementRef("missing-id", document.DocumentId, "TestWall", "测试墙", 1, "建筑");
++            var failureTransaction = gateway.BeginTransaction(document);
++            var failedSet = gateway.SetParameter(document, failureTransaction, missing, "编号", "X");
++            Check(
++                ref checks,
++                ref failures,
++                "失败返回结构化错误",
++                !failedSet.Success && failedSet.Code == EasyBimGatewayErrorCode.NotFound);
++            Check(ref checks, ref failures, "失败后事务仍活动（由组件回滚）", failureTransaction.IsActive);
++            var failureRollback = failureTransaction.Rollback();
++            Check(ref checks, ref failures, "失败事务可回滚", failureRollback.Success);
++
++            // 6. 回滚：事务内创建后回滚，构件应消失
++            var rollbackTransaction = gateway.BeginTransaction(document);
++            var createdInRollback = gateway.CreateElement(document, rollbackTransaction, draft);
++            Check(ref checks, ref failures, "回滚前创建成功", createdInRollback.Success);
++            var rollback = rollbackTransaction.Rollback();
++            Check(ref checks, ref failures, "回滚成功", rollback.Success && !rollbackTransaction.IsActive);
++            Check(
++                ref checks,
++                ref failures,
++                "回滚后构件不存在",
++                createdInRollback.Element != null &&
++                !gateway.FindElementByUniqueId(document, createdInRollback.Element.UniqueId).Success);
++
++            // 7. 部分失败：同事务内先创建，再写失败，回滚后创建也不应保留
++            var partialTransaction = gateway.BeginTransaction(document);
++            var partialCreated = gateway.CreateElement(document, partialTransaction, draft);
++            var partialFailed = gateway.SetParameter(document, partialTransaction, missing, "编号", "X");
++            Check(
++                ref checks,
++                ref failures,
++                "部分失败返回结构化错误",
++                partialCreated.Success && !partialFailed.Success);
++            var partialRollback = partialTransaction.Rollback();
++            Check(ref checks, ref failures, "部分失败回滚成功", partialRollback.Success);
++            Check(
++                ref checks,
++                ref failures,
++                "部分失败无残留",
++                partialCreated.Element != null &&
++                !gateway.FindElementByUniqueId(document, partialCreated.Element.UniqueId).Success);
++
++            // 8. 选择集
++            gateway.SetSelectionForTesting(new[] { uniqueId });
++            Check(ref checks, ref failures, "读取选择集", gateway.GetSelection(document).Count == 1);
++
++            // 9. 删除 + 删除后查询
++            var deleteTransaction = gateway.BeginTransaction(document);
++            var deleted = gateway.DeleteElement(document, deleteTransaction, element);
++            var deleteCommit = deleteTransaction.Commit();
++            Check(ref checks, ref failures, "删除构件", deleted.Success);
++            Check(ref checks, ref failures, "删除事务提交", deleteCommit.Success);
++            Check(
++                ref checks,
++                ref failures,
++                "删除后查找 NotFound",
++                gateway.FindElementByUniqueId(document, uniqueId).Code == EasyBimGatewayErrorCode.NotFound);
++            Check(ref checks, ref failures, "删除后查询为空", gateway.QueryElements(document, new EasyBimElementQuery()).Count == 0);
++            Check(ref checks, ref failures, "删除后选择集为空", gateway.GetSelection(document).Count == 0);
++
++            // 10. 重复提交/已结束事务写入必须失败
++            var doubleCommit = deleteTransaction.Commit();
++            Check(ref checks, ref failures, "重复提交失败", !doubleCommit.Success);
++
++            var endedTransaction = gateway.BeginTransaction(document);
++            endedTransaction.Commit();
++            var writeWithEnded = gateway.SetParameter(document, endedTransaction, element, "编号", "X");
++            Check(
++                ref checks,
++                ref failures,
++                "已结束事务写入失败",
++                !writeWithEnded.Success && writeWithEnded.Code == EasyBimGatewayErrorCode.InvalidArgument);
++
++            PrintSummary(checks, failures);
++            return failures == 0 ? 0 : 1;
++        }
++
++        static string FindValue(IReadOnlyList<EasyBimParameter> parameters, string key)
++        {
++            for (var i = 0; i < parameters.Count; i++)
++            {
++                if (string.Equals(parameters[i].Key, key, StringComparison.OrdinalIgnoreCase))
++                    return parameters[i].Value;
++            }
++
++            return null;
++        }
++
++        static void Check(ref int checks, ref int failures, string name, bool condition)
++        {
++            checks++;
++            if (condition)
++            {
++                Console.WriteLine("[PASS] " + name);
++                return;
++            }
++
++            failures++;
++            Console.WriteLine("[FAIL] " + name);
++        }
++
++        static void PrintSummary(int checks, int failures)
++        {
++            Console.WriteLine();
++            Console.WriteLine("== 结果: " + (checks - failures) + "/" + checks + " 通过，失败 " + failures + " ==");
++        }
++    }
++}
+-- 
+2.47.3
+
+
+From b701d02ce8504bd26deb9e5ab7444a57391018f9 Mon Sep 17 00:00:00 2001
+From: traeagent <traeagent@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 17:28:36 +0800
+Subject: [PATCH 2/2] fix: run write smoke before Rhino harness JIT
+
+---
+ tools/EasyBim.RhinoInside.GhHarness/Program.cs | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/Program.cs b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+index faeefa3..2f249aa 100644
+--- a/tools/EasyBim.RhinoInside.GhHarness/Program.cs
++++ b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+@@ -13,7 +13,8 @@ namespace EasyBim.RhinoInside.GhHarness
+     /// <summary>
+     /// 无宿主（不启动 EasyBIM）的 net48 控制台 harness：
+     /// 启动 RhinoCore → 加载 Rhino 自带 Grasshopper → headless 求解 .ghx → 校验输出 → 可选 Bake。
+-    /// 必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
++    /// --write-smoke 只验证 Stub 网关的写回/事务语义，不启动 RhinoCore。
++    /// 常规模式必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
+     /// </summary>
+     internal static class Program
+     {
+@@ -31,6 +32,12 @@ namespace EasyBim.RhinoInside.GhHarness
+                 // 某些终端不支持切换编码，忽略。
+             }
+ 
++            if (Array.IndexOf(args, "--write-smoke") >= 0)
++            {
++                // 必须放在 Run 之前：避免 JIT Run 时提前解析 Rhino / Grasshopper 类型。
++                return WriteSmoke.Run();
++            }
++
+             try
+             {
+                 return Run(args);
+@@ -44,12 +51,6 @@ namespace EasyBim.RhinoInside.GhHarness
+ 
+         static int Run(string[] args)
+         {
+-            if (Array.IndexOf(args, "--write-smoke") >= 0)
+-            {
+-                // 不启动 RhinoCore / Grasshopper：只验证 Stub 网关的写回与事务语义。
+-                return WriteSmoke.Run();
+-            }
+-
+             var iterations = DefaultIterations;
+             var bake = false;
+             var loadExternalLibraries = true;
+-- 
+2.47.3
+

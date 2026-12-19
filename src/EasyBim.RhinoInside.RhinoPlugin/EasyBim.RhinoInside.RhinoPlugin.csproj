@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
   </ItemGroup>
 
   <Import Project="..\..\build\RhinoApi.targets" />

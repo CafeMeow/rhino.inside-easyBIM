@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.Interop</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.Interop</RootNamespace>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Contracts\EasyBim.RhinoInside.Contracts.csproj" />
+  </ItemGroup>
+
+  <!--
+    当前批次只提供网关骨架：不引用 EBAPI.dll，保证 Linux/CI 四腿可编译。
+    [待确认] 真实 EbapiEasyBimGateway 落地时，本工程才是唯一允许 using EBAPI / GuiDB / EB3D 的位置。
+  -->
+
+</Project>

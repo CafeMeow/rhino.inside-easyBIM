@@ -1,0 +1,2517 @@
+From cdbfa3aaa4b71d305f28c01bca32c89a8b0c22f7 Mon Sep 17 00:00:00 2001
+From: CafeMeow <96613698+CafeMeow@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 15:57:17 +0800
+Subject: [PATCH] =?UTF-8?q?feat(gh):=20=E6=96=B0=E5=A2=9E=20GH=20Player=20?=
+ =?UTF-8?q?headless=20=E8=BF=90=E8=A1=8C=E4=B8=8E=E6=97=A0=E5=AE=BF?=
+ =?UTF-8?q?=E4=B8=BB=20harness?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 新增 EasyBim.RhinoInside.Grasshopper：从 Rhino 安装目录加载 GH_IO / Grasshopper，
+  创建 headless GH_Document，用 GH_DocumentIO 读取 .ghx，注入输入、NewSolution 求解、
+  读取输出参数并转换为 Rhino 几何（可选 Bake）
+- 新增 EasyBIM 命令「运行 GH 定义」与 .rhp 命令 EasyBimRunGhDefinition
+- 新增 net48 无宿主 harness：默认 20 次重复验证，支持 --bake / --input / --make-sample
+- 示例 .ghx 由 GH 自身序列化（samples/gh/generate-sample.ps1），避免手写 XML 与版本不兼容
+- build/GrasshopperSdk.targets：GH 7/8 编译引用，运行期不复制 Grasshopper.dll / GH_IO.dll
+- 文档：docs/GH-Player-验证.md（程序集来源与版本、加载顺序、STA 线程约束、判定标准、排障）
+---
+ README.md                                     |  40 +-
+ RhinoInsideEasyBim.sln                        |  12 +
+ build/GrasshopperSdk.targets                  |  22 +
+ "docs/GH-Player-\351\252\214\350\257\201.md"  | 268 ++++++++++++
+ samples/gh/generate-sample.ps1                |  27 ++
+ scripts/build.ps1                             |   6 +
+ scripts/deploy.ps1                            |   1 +
+ .../EasyBimPlugin.cs                          |   8 +
+ .../EasyBim.RhinoInside.Commands.csproj       |   1 +
+ .../M0BrepToMeshCommand.cs                    |  25 +-
+ .../RunGhDefinitionCommand.cs                 | 103 +++++
+ .../EasyBim.RhinoInside.Core.csproj           |   1 +
+ src/EasyBim.RhinoInside.Core/HostWindow.cs    |  34 ++
+ .../EasyBim.RhinoInside.Grasshopper.csproj    |  17 +
+ .../GhEngine.cs                               | 386 ++++++++++++++++++
+ .../GhGeometryConverter.cs                    | 161 ++++++++
+ .../GhPlayer.cs                               | 141 +++++++
+ .../GhRunRequest.cs                           |  40 ++
+ .../GhRunResult.cs                            | 207 ++++++++++
+ .../GhSampleBuilder.cs                        | 113 +++++
+ .../GrasshopperLoadInfo.cs                    |  69 ++++
+ .../GrasshopperLoader.cs                      | 188 +++++++++
+ .../EasyBim.RhinoInside.RhinoPlugin.csproj    |   1 +
+ .../RunGhDefinitionRhinoCommand.cs            |  43 ++
+ .../EasyBim.RhinoInside.GhHarness.csproj      |  18 +
+ .../EasyBim.RhinoInside.GhHarness/Program.cs  | 262 ++++++++++++
+ 26 files changed, 2166 insertions(+), 28 deletions(-)
+ create mode 100644 build/GrasshopperSdk.targets
+ create mode 100644 "docs/GH-Player-\351\252\214\350\257\201.md"
+ create mode 100644 samples/gh/generate-sample.ps1
+ create mode 100644 src/EasyBim.RhinoInside.Commands/RunGhDefinitionCommand.cs
+ create mode 100644 src/EasyBim.RhinoInside.Core/HostWindow.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhEngine.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhGeometryConverter.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhPlayer.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhRunRequest.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhRunResult.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GhSampleBuilder.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoadInfo.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoader.cs
+ create mode 100644 src/EasyBim.RhinoInside.RhinoPlugin/RunGhDefinitionRhinoCommand.cs
+ create mode 100644 tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
+ create mode 100644 tools/EasyBim.RhinoInside.GhHarness/Program.cs
+
+diff --git a/README.md b/README.md
+index 9bb64d3..cf54395 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,12 @@
+ 
+ 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
+ 
+-当前阶段：**M0 技术验证（仅完成代码与 Linux 编译校验，Windows 运行时未验证）**。
++当前阶段：**GH Player 可行性验证（代码与 Linux 编译校验完成，Windows 运行时未验证）**。
++
++已完成：
++
++- **M0**：在 EasyBIM 插件命令中启动 Rhino.Inside 并完成一次 Brep→Mesh。
++- **GH Player**：在插件进程内加载 Rhino 自带的 Grasshopper，headless 运行 `.ghx`，把输出几何 Bake 到 Rhino 文档，并提供无宿主 harness 做 20 次重复验证。
+ 
+ ## M0 目标
+ 
+@@ -15,23 +20,34 @@ new RhinoCore(args, WindowStyle.Hidden, hostWindowHandle);
+ 
+ 随后创建一个 Box Brep 并转换为 Mesh，校验 Brep 有效性、Mesh 顶点/面数与包围盒。
+ 
++## GH Player 目标
++
++在 EasyBIM 插件进程内加载 Rhino 自带的 Grasshopper（`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，不复制），用 `GH_DocumentIO` 读取 `.ghx`，构造 headless `GH_Document`，设置输入参数、`NewSolution` 求解，读取输出参数并转换为 Rhino 几何，最后按需 Bake 到当前文档。该阶段不依赖 easybim-api。
++
+ ## 目录结构
+ 
+ ```text
+ src/
+-  EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志
++  EasyBim.RhinoInside.Core/         Rhino.Inside 启动、M0 Brep→Mesh、日志、宿主窗口
++  EasyBim.RhinoInside.Grasshopper/  GH 宿主层：加载 GH、headless 求解、输出几何、示例生成
+   EasyBim.RhinoInside.Commands/     EasyBIM IExternalCommand 命令
+   EasyBim.RhinoInside.Addin/        EasyBIM IExternalApplication 入口 + Ribbon
+   EasyBim.RhinoInside.RhinoPlugin/  独立 .rhp 插件与验证命令
++tools/
++  EasyBim.RhinoInside.GhHarness/    无 EasyBIM 宿主的 net48 控制台验证 harness
+ build/
+   RhinoApi.targets                  Rhino 7/8 API 版本矩阵
++  GrasshopperSdk.targets            Grasshopper 7/8 编译引用（不复制到输出）
+   EasyBim.Api.Stub/                 无 EasyBIM 环境的编译占位程序集（禁止部署）
+ config/
+   RhinoInsideEasyBIM.config        EasyBIM 插件注册模板
+ scripts/
+   build.ps1 / deploy.ps1            Windows 构建与部署
++samples/
++  gh/generate-sample.ps1            生成最小示例 .ghx（Number Slider → Construct Box）
+ docs/
+-  M0-手动验证.md                     Windows 手动验证步骤、判定标准、排障
++  M0-手动验证.md                     M0 的 Windows 手动验证步骤、判定标准、排障
++  GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
+ ```
+ 
+ ## 构建
+@@ -58,11 +74,27 @@ $env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
+ 
+ ## 验证
+ 
+-见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
++M0：见 [M0 手动验证](docs/M0-手动验证.md)。关键入口：
+ 
+ - EasyBIM：`Rhino.Inside` 选项卡 → `Brep 转 Mesh`。
+ - 独立 Rhino 8：以 `/netfx` 模式启动后加载 `EasyBim.RhinoInside.RhinoPlugin.rhp` → 命令 `EasyBimM0BrepToMesh`。
+ 
++GH Player：见 [GH Player 验证](docs/GH-Player-验证.md)。关键入口：
++
++- EasyBIM：`Rhino.Inside` 选项卡 → `运行 GH 定义`（选择 `.ghx`，报告输出并 Bake 到当前文档）。
++- 无宿主 harness（不启动 EasyBIM）：
++
++```powershell
++# 1) 生成示例定义（必须由 GH 自身序列化，Windows）
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --make-sample .\samples\gh\minimal-box.ghx
++# 2) 重复 20 次验证加载、求解、输出
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 20
++```
++
++- 独立 Rhino 8：`EasyBimRunGhDefinition`（输入 `.ghx` 路径）。
++
++GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
++
+ ## 许可与参考
+ 
+ 本项目使用 MIT。启动方式参考 `mcneel/rhino.inside-revit`（MIT）与 `gitee.com/glodon/rhinoinside-gna`（MIT）；EasyBIM 接口参考 `gitee.com/eb-worker/easybim-api`（MIT）。`easybim2rhino` 无 LICENSE，未复制其代码。
+diff --git a/RhinoInsideEasyBim.sln b/RhinoInsideEasyBim.sln
+index 72b7c19..2f6c729 100644
+--- a/RhinoInsideEasyBim.sln
++++ b/RhinoInsideEasyBim.sln
+@@ -13,6 +13,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Addin",
+ EndProject
+ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.RhinoPlugin", "src\EasyBim.RhinoInside.RhinoPlugin\EasyBim.RhinoInside.RhinoPlugin.csproj", "{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}"
+ EndProject
++Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grasshopper", "src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj", "{292B4CAC-EF29-435D-956E-E368C494054A}"
++EndProject
++Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.GhHarness", "tools\EasyBim.RhinoInside.GhHarness\EasyBim.RhinoInside.GhHarness.csproj", "{FBD9198D-8692-4121-8779-6ECC9A11A776}"
++EndProject
+ Global
+ 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+ 		Debug|x64 = Debug|x64
+@@ -39,6 +43,14 @@ Global
+ 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Debug|x64.Build.0 = Debug|x64
+ 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.ActiveCfg = Release|x64
+ 		{21BDB835-9D72-4BCA-9BCD-1BD65EDDFE10}.Release|x64.Build.0 = Release|x64
++		{292B4CAC-EF29-435D-956E-E368C494054A}.Debug|x64.ActiveCfg = Debug|x64
++		{292B4CAC-EF29-435D-956E-E368C494054A}.Debug|x64.Build.0 = Debug|x64
++		{292B4CAC-EF29-435D-956E-E368C494054A}.Release|x64.ActiveCfg = Release|x64
++		{292B4CAC-EF29-435D-956E-E368C494054A}.Release|x64.Build.0 = Release|x64
++		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Debug|x64.ActiveCfg = Debug|x64
++		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Debug|x64.Build.0 = Debug|x64
++		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.ActiveCfg = Release|x64
++		{FBD9198D-8692-4121-8779-6ECC9A11A776}.Release|x64.Build.0 = Release|x64
+ 	EndGlobalSection
+ 	GlobalSection(SolutionProperties) = preSolution
+ 		HideSolutionNode = FALSE
+diff --git a/build/GrasshopperSdk.targets b/build/GrasshopperSdk.targets
+new file mode 100644
+index 0000000..6d4406e
+--- /dev/null
++++ b/build/GrasshopperSdk.targets
+@@ -0,0 +1,22 @@
++<Project>
++
++  <!--
++    Grasshopper SDK 版本矩阵，与 RhinoApi.targets 的 $(RhinoVersion) 对齐。
++    Grasshopper / GH_IO 只作为编译引用：运行期必须由 Rhino 安装目录（<Rhino>\System）提供，
++    IncludeAssets=compile + PrivateAssets=all 保证不被复制到输出目录。
++    Directory.Build.targets 的 RemoveRhinoRuntimeAssemblies 会再兜底删除一次。
++  -->
++  <PropertyGroup Condition="'$(RhinoVersion)' == '7'">
++    <GrasshopperPackageVersion>7.0.20314.3001</GrasshopperPackageVersion>
++  </PropertyGroup>
++
++  <PropertyGroup Condition="'$(RhinoVersion)' != '7'">
++    <GrasshopperPackageVersion>8.0.23304.9001</GrasshopperPackageVersion>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Grasshopper" Version="$(GrasshopperPackageVersion)"
++                      IncludeAssets="compile" PrivateAssets="all" />
++  </ItemGroup>
++
++</Project>
+diff --git "a/docs/GH-Player-\351\252\214\350\257\201.md" "b/docs/GH-Player-\351\252\214\350\257\201.md"
+new file mode 100644
+index 0000000..7727bcd
+--- /dev/null
++++ "b/docs/GH-Player-\351\252\214\350\257\201.md"
+@@ -0,0 +1,268 @@
++# GH Player 验证（在 EasyBIM 进程内无界面运行 Grasshopper）
++
++本文对应 GH Player 可行性验证：在 EasyBIM 插件进程里加载 Rhino 8 自带的 Grasshopper，后台运行一个最小 `.ghx`，把输出几何生成到 Rhino 文档。**不依赖 easybim-api**。
++
++当前状态：代码在 Linux 上完成 **net48 + Rhino 8 / Rhino 7 双腿编译校验**；GH 的运行时行为（加载、求解、输出、Bake）**必须在 Windows + Rhino 8 上验证**，清单见第 11 节。
++
++## 1. 范围与非目标
++
++范围：
++
++- 从 Rhino 安装目录加载 `Grasshopper.dll` / `GH_IO.dll`（不复制到输出目录）。
++- 创建 headless `GH_Document`，用 `GH_DocumentIO` 读取 `.ghx`。
++- 设置输入参数（数字滑杆优先），`NewSolution` 求解，读取顶层输出参数并转换为 Rhino 几何。
++- EasyBIM 命令「运行 GH 定义」：选文件 → 运行 → 报告 → Bake。
++- 无宿主（不启动 EasyBIM）的 net48 控制台 harness，重复 20 次验证。
++
++非目标：
++
++- 不显示 Grasshopper 编辑器 / Canvas，不做 GH 界面内嵌。
++- 不做 Cluster / 用户对象 (.ghuser) 的参数编辑界面。
++- 不修改 easybim-api 相关代码。
++
++## 2. GH 程序集来源、版本与复制策略
++
++| 程序集 | 运行期来源 | 编译引用版本（Rhino 8 腿） | 编译引用版本（Rhino 7 腿） | 是否复制到输出 |
++| --- | --- | --- | --- | --- |
++| `Grasshopper.dll` | `<Rhino>\System` | 8.0.23304.9001 | 7.0.20314.3001 | 否 |
++| `GH_IO.dll` | `<Rhino>\System` | 8.0.23304.9001 | 7.0.20314.3001 | 否 |
++| `RhinoCommon.dll` | `<Rhino>\System` | 8.0.23304.9001 | 7.0.20314.3001 | 否 |
++| `Rhino.Inside.dll`（Rhino 7 为 `RhinoInside.dll`） | NuGet `Rhino.Inside` | 8.0.7-beta | 7.0.0 | 是（resolver 需要） |
++
++说明：
++
++- 上表版本是 **SDK / 编译版本**，来自 `build/GrasshopperSdk.targets` 与 `build/RhinoApi.targets`；运行期以本机 Rhino 安装目录的实际版本为准，报告里打印的是实际加载版本。
++- 编译引用使用 `IncludeAssets="compile"` + `PrivateAssets="all"`，`Directory.Build.targets` 的 `RemoveRhinoRuntimeAssemblies` 再兜底删除 `Grasshopper.dll` / `GH_IO.dll` / `RhinoCommon.dll` / `Eto*.dll` / `EBAPI.dll`。
++- Rhino 8 把标准几何组件（`Construct Box`、`Mesh` 等）放在外部 `.gha`，不在 `Grasshopper.dll` 内。因此 headless 必须让 `GH_ComponentServer` 加载外部组件库，否则定义里的组件会变成 proxy。
++
++## 3. 加载顺序与线程要求
++
++顺序（每一步都依赖前一步）：
++
++1. `RhinoHost.Start()` → `RhinoInside.Resolver.Initialize()` + `new RhinoCore(...)`，RhinoCommon 从 Rhino 安装目录解析。
++2. `GrasshopperLoader.EnsureLoaded()`：注册 `AppDomain.AssemblyResolve` → 先 `GH_IO.dll`，再 `Grasshopper.dll`（`Assembly.LoadFrom`，已加载则复用）。
++3. `GH_RhinoScriptInterface.RunHeadless()`（`Instances.RunHeadless()` 为 internal，公开入口在 `Grasshopper.Plugin.GH_RhinoScriptInterface`）。
++4. 访问 `Instances.ComponentServer` 触发内核组件注册 → `GH_ComponentServer.ExternalFiles(false, false)` 扫描 → `LoadExternalFiles(false)` 加载外部 `.gha`。
++5. `GH_DocumentIO.Open(.ghx)` → `document.Enabled = false`。
++6. 注入输入 → `NewSolution(true, GH_SolutionMode.Silent)`。
++7. 读取顶层参数 `VolatileData` → `IGH_Goo.ScriptVariable()` → Rhino 几何 → 可选 Bake。
++
++线程要求：
++
++- 上述 2～7 步**必须**在 Rhino UI 线程（STA）执行；`GhThreadGuard.AssertRhinoUiThread()` 使用 `RhinoApp.InvokeRequired` 检查，不满足时直接抛出可操作异常。
++- EasyBIM 命令与 Rhino 命令都在宿主 UI 线程，天然满足。
++- 自建线程必须先 `SetApartmentState(ApartmentState.STA)`，再通过 `RhinoApp.InvokeOnUiThread` 调度 GH 调用。
++- GH 初始化在进程内只做一次（`GhEngine` 静态锁），后续运行复用；不要在多线程并发调用 `GhPlayer.Run`。
++
++## 4. 代码结构
++
++```text
++src/
++  EasyBim.RhinoInside.Grasshopper/         GH 宿主层（新增）
++    GrasshopperLoader.cs                   从 Rhino 安装目录加载 GH_IO / Grasshopper
++    GrasshopperLoadInfo.cs                 来源、版本、加载顺序、耗时
++    GhPlayer.cs                            公共入口 + STA/UI 线程守卫
++    GhEngine.cs                            headless 文档、输入、NewSolution、输出
++    GhRunRequest.cs / GhRunResult.cs       请求与报告模型
++    GhGeometryConverter.cs                 IGH_Goo 值 → Rhino 几何 → Bake
++    GhSampleBuilder.cs                     由 GH 自身序列化最小示例 .ghx
++  EasyBim.RhinoInside.Commands/
++    RunGhDefinitionCommand.cs              EasyBIM 命令「运行 GH 定义」
++  EasyBim.RhinoInside.RhinoPlugin/
++    RunGhDefinitionRhinoCommand.cs         .rhp 命令 EasyBimRunGhDefinition
++  EasyBim.RhinoInside.Core/
++    HostWindow.cs                          宿主窗口句柄（M0 / GH 命令共用）
++tools/
++  EasyBim.RhinoInside.GhHarness/           无 EasyBIM 宿主的 net48 控制台 harness
++build/
++  GrasshopperSdk.targets                   Grasshopper 7/8 编译版本矩阵
++samples/
++  gh/generate-sample.ps1                   生成 samples/gh/minimal-box.ghx
++```
++
++## 5. 构建（Linux 编译校验 / Windows 实际构建）
++
++Linux/CI（只证明可编译，不能运行）：
++
++```bash
++dotnet build RhinoInsideEasyBim.sln -c Debug -p:Platform=x64 -p:RhinoVersion=8
++dotnet build RhinoInsideEasyBim.sln -c Debug -p:Platform=x64 -p:RhinoVersion=7
++```
++
++Windows：
++
++```powershell
++$env:EasyBimHome = "C:\Users\<你>\AppData\Local\CSWADI EasyBIM"
++.\scripts\build.ps1 -Configuration Debug -RhinoVersion 8
++```
++
++判定标准：
++
++- 构建成功，无 CS 警告（`EasyBimHome` 未设置时会有 EBAPI stub 警告，属预期）。
++- `bin\Debug\R8\` 下应存在 `EasyBim.RhinoInside.Grasshopper.dll` 与 `EasyBim.RhinoInside.GhHarness.exe`。
++- 输出目录**不应**出现 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`Eto*.dll`、`EBAPI.dll`。
++
++自检命令：
++
++```powershell
++Get-ChildItem .\bin\Debug\R8 | Where-Object { $_.Name -match "Grasshopper|GH_IO|RhinoCommon" }
++# 只应看到 EasyBim.RhinoInside.Grasshopper.dll
++```
++
++## 6. 最小示例 `.ghx`
++
++示例内容：`Number Slider (Size, 1..100, 默认 20)` → `Construct Box` 的 X / Y / Z，`Plane` 输入注入 `World XY`，输出接到 `Geometry` 参数（NickName `OUT`）。
++
++> `Construct Box` 的 `Plane` 输入没有上游时会报 “failed to collect data”，所以生成器会把 `World XY` 平面写入该输入的持久数据；手工制作时也必须给 `Plane` 一个来源（见 6.2）。
++
++### 6.1 自动生成（推荐）
++
++`.ghx` 是 GH 自身序列化的 XML，手写容易与 GH 版本不兼容，因此仓库用 GH API 生成，而不是提交手写文件：
++
++```powershell
++# 方式一：直接调用 harness（构建后）
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --make-sample .\samples\gh\minimal-box.ghx
++
++# 方式二：脚本
++.\samples\gh\generate-sample.ps1 -Configuration Debug -RhinoVersion 8
++```
++
++生成后立即自检：
++
++```powershell
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 20
++```
++
++因此 `samples/gh/` 只提交生成脚本，`.ghx` 本身需在 Windows 上生成；生成后建议一并提交，方便团队共用同一份自检定义。
++
++### 6.2 在 Windows 上手工制作（等价步骤）
++
++1. 启动 Rhino 8，命令行执行 `Grasshopper`。
++2. 画布放置 `Params > Input > Number Slider`，双击底部数值，设为 `20`，右键设置范围 `1` 到 `100`（NickName 改为 `Size`）。
++3. 放置 `Surface > Primitive > Box`（Construct Box）。
++4. 把滑杆输出接到 Construct Box 的 `X`、`Y`、`Z` 三个输入。
++5. 给 `Plane` 输入提供 World XY：从 `Vector > Plane > XY Plane`（或 `Params > Geometry > Plane`）放入 `XY Plane` 组件并接到 `Plane` 输入；直接让 `Plane` 空着会在求解时报 “failed to collect data”。
++6. 放置 `Params > Geometry`，NickName 改为 `OUT`，把 Construct Box 的 `Box` 输出接到 `OUT`。
++7. 确认画布只有这 1 个滑杆、1 个平面来源、1 个组件、1 个参数。
++8. `File > Save As` → `samples\gh\minimal-box.ghx`（必须是 `.ghx`，不要 `.gh` 二进制）。
++
++注意：自定义输出参数名时，可在命令/代码里用 `GhRunRequest.OutputNickNames` 过滤；为空时读取所有顶层参数输出。
++
++## 7. 无宿主 harness（net48）
++
++harness 不启动 EasyBIM，只启动 RhinoCore + Grasshopper，用于隔离宿主因素。
++
++```powershell
++# 20 次迭代（默认），不 Bake
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx
++
++# 20 次迭代并 Bake 到无头文档，同时验证 Bake 路径
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 20 --bake
++
++# 验证输入注入：把 Size 滑杆从默认 20 改为 30
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --iterations 5 --input Size=30
++
++# 生成示例
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe --make-sample .\samples\gh\minimal-box.ghx
++
++# 不加载外部 .gha（用于确认 proxy 检测是否生效，预期失败）
++.\bin\Debug\R8\EasyBim.RhinoInside.GhHarness.exe .\samples\gh\minimal-box.ghx --no-external-libraries
++```
++
++参数：
++
++| 参数 | 说明 |
++| --- | --- |
++| 位置参数 | `.ghx` 路径，默认 `samples\gh\minimal-box.ghx` |
++| `--iterations N` | 迭代次数，默认 20 |
++| `--bake` | 创建无头 Rhino 文档并 Bake 输出 |
++| `--input Name=Value` | 按输入端 NickName 注入数据（可重复），例如 `--input Size=30` |
++| `--make-sample [path]` | 生成最小示例并退出 |
++| `--no-external-libraries` | 不加载外部 `.gha`（排查用） |
++
++判定标准（20 次）：
++
++- 每次 `Success = true`，无 `RuntimeErrors`。
++- 每次 `GeometryCount` 与第一次一致（>> 0），输出参数 `OUT` 至少 1 个几何。
++- 最终输出 `20/20 通过，失败 0`，退出码 0。
++- 第一次迭代包含 GH 组件库加载，耗时会明显高于后续迭代，属正常。
++- `--bake` 时报告 `Bake 到当前文档: N 个对象`。
++
++退出码：`0` 全部通过；`1` 有迭代失败；`2` RhinoCore/GH 启动或文件缺失；`3` 未处理异常。
++
++harness 输出示例（数值以实际为准）：
++
++```text
++== EasyBIM GH Player Harness (net48, 无 EasyBIM 宿主) ==
++Rhino: 8.xx.xxxxx.xxxxx
++日志目录: C:\Users\<你>\AppData\Local\RhinoInsideEasyBIM\logs
++定义文件: ...\samples\gh\minimal-box.ghx
++迭代次数: 20
++
++[1/20] 通过：几何 1，OUT=1，求解 842 ms
++[2/20] 通过：几何 1，OUT=1，求解 35 ms
++...
++== 结果: 20/20 通过，失败 0 ==
++求解耗时: 最小 30 ms / 平均 42 ms / 最大 842 ms
++```
++
++## 8. EasyBIM 内命令
++
++1. 启动 EasyBIM，切到含 Rhino.Inside 选项卡的专业。
++2. 点击 **运行 GH 定义**。
++3. 首次点击会启动 RhinoCore（与 M0 共用同一进程实例），然后弹出文件选择框。
++4. 选择 `.ghx` 后：
++   - 成功：对话框显示 GH / GH_IO 版本、组件库数量、求解状态与耗时、输出参数与几何统计、Bake 数量。
++   - 失败：对话框给出可操作原因（proxy 组件、没有输出参数、求解错误、GH 未找到等）。
++5. 输出几何会写入当前 Rhino 文档：对象名称 = 输出参数 NickName，并置于 Undo 记录 `Rhino.Inside easyBIM: 运行 GH 定义` 下。
++
++日志：`%LOCALAPPDATA%\RhinoInsideEasyBIM\logs\m0-yyyyMMdd.log`（GH 与 M0 共用按日文件，类别为 `GH` / `Grasshopper.Load`）。
++
++## 9. 独立 .rhp 验证（可选）
++
++1. 以 .NET Framework 模式启动 Rhino 8：`"C:\Program Files\Rhino 8\System\Rhino.exe" /netfx`。
++2. 加载 `bin\Debug\R8\EasyBim.RhinoInside.RhinoPlugin.rhp`。
++3. 执行命令 `EasyBimRunGhDefinition`，输入 `.ghx` 完整路径。
++4. 命令行输出报告，视口出现构造的 Box（默认 20×20×20）。
++
++## 10. 失败排查
++
++| 现象 | 优先检查 |
++| --- | --- |
++| `未能定位 Rhino 安装目录` | RhinoCore 是否已启动；`RhinoCommon.dll` 是否从 Rhino 安装目录加载；设置 `EASYBIM_RHINO_SYSTEM_DIR` 指向 `<Rhino>\System` 后重试 |
++| `缺少 GH_IO.dll 或 Grasshopper.dll` | Rhino 安装是否完整（GH 随 Rhino 安装）；是否误把 GH 目录指向 `Plugins` 子目录 |
++| `未注册组件（proxy）` | 该定义依赖第三方 `.gha` 或未加载外部组件库；检查 harness 的 `--no-external-libraries` 是否被误用；在 Rhino 中安装对应插件后重试 |
++| `没有可读取的输出` | 定义里没有顶层 Geometry 参数；按第 6 节在 GH 中把结果接到参数并保存 |
++| 求解错误 | 报告中的“求解错误”会带组件 NickName 与 GH 原始消息；常见为输入缺失/类型不匹配 |
++| 输出为空但状态 PostProcess | 检查输入滑杆范围是否把值夹到无效区间；检查组件是否被禁用（Disabled） |
++| `必须在 Rhino UI 线程（STA）执行` | 从命令调用；自建线程需 STA + `RhinoApp.InvokeOnUiThread` |
++| `当前没有活动 Rhino 文档，跳过 Bake` | EasyBIM 场景下应先有打开的 Rhino 文档；harness 需加 `--bake` 才会创建无头文档 |
++| 组件库加载失败（警告） | 报告里的 `组件库加载失败` 行会带异常；第三方插件可能要求许可证或 UI，可临时改用不依赖它的定义 |
++| 第二次运行异常 | GH 单例只初始化一次；确认没有并发调用 `GhPlayer.Run`，也没有在 Rhino 关闭过程中调用 |
++
++## 11. 本环境已做 / Windows 待验证
++
++Linux 已完成：
++
++- net48 下 Rhino 8、Rhino 7 双腿编译通过。
++- 输出目录不含 `Grasshopper.dll` / `GH_IO.dll` / `RhinoCommon.dll` / `EBAPI.dll` / `Eto*.dll`。
++- API 使用与 Grasshopper 8.0.23304.9001 / 7.0.20314.3001 SDK 签名一致（编译期校验）。
++
++Windows 必须验证：
++
++- `GH_RhinoScriptInterface.RunHeadless()` 在 Rhino.Inside 进程内的实际行为（是否有隐藏窗口、是否需要消息泵）。
++- `ComponentServer.ExternalFiles` / `LoadExternalFiles` 对本机安装的扫描结果与耗时，以及 Rhino 8 标准组件是否全部注册。
++- `GH_DocumentIO.Open` 对目标 `.ghx` 的兼容性（GH 版本、升级器）。
++- `NewSolution(true, Silent)` 在无 Canvas 下是否稳定；`SolutionState` 是否恒为 `PostProcess`。
++- 顶层参数 `VolatileData` 的读取与 `ScriptVariable()` 的实际类型（Box/Brep/Mesh/Curve）。
++- Bake 的对象数、Undo 记录、视图刷新。
++- 20 次重复运行的稳定性与耗时分布（含首次组件库加载）。
++- 运行期 GH / GH_IO / RhinoCommon 实际版本快照（报告会打印，请记录到验证记录中）。
++- Rhino 7 腿的同样验证（GH 7 的 `.ghx` 与组件布局）。
++
++## 12. 参考与许可
++
++- `mcneel/rhino.inside-revit`（MIT）：Rhino.Inside 启动方式、resolver 与宿主窗口模式。
++- Grasshopper SDK 公开 API（`Grasshopper.xml` 随 Grasshopper NuGet 包提供）：`GH_DocumentIO`、`GH_Document`、`GH_ComponentServer`、`GH_NumberSlider`。
++- `gitee.com/eb-worker/easybim-api`（MIT）：EasyBIM 命令与 Ribbon 契约（本阶段未新增 easybim-api 代码）。
++- `foolin123/easybim2rhino` 无 LICENSE，本项目未复制其任何代码。
+diff --git a/samples/gh/generate-sample.ps1 b/samples/gh/generate-sample.ps1
+new file mode 100644
+index 0000000..15e0f3a
+--- /dev/null
++++ b/samples/gh/generate-sample.ps1
+@@ -0,0 +1,27 @@
++﻿param(
++    [ValidateSet("Debug", "Release")]
++    [string]$Configuration = "Debug",
++
++    [ValidateSet("7", "8")]
++    [string]$RhinoVersion = "8"
++)
++
++# 用 Rhino/GH 自身 API 生成最小示例定义：Number Slider -> Construct Box -> Geometry。
++# 必须在 Windows + 已安装 Rhino 的机器上运行（.ghx 由 GH_DocumentIO 序列化，不能离线手写）。
++
++$ErrorActionPreference = "Stop"
++$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++$harness = Join-Path $root "bin\$Configuration\R$RhinoVersion\EasyBim.RhinoInside.GhHarness.exe"
++$output = Join-Path $PSScriptRoot "minimal-box.ghx"
++
++if (-not (Test-Path $harness)) {
++    throw "未找到 $harness。请先运行 scripts\build.ps1 -Configuration $Configuration -RhinoVersion $RhinoVersion"
++}
++
++& $harness --make-sample $output
++if ($LASTEXITCODE -ne 0) {
++    exit $LASTEXITCODE
++}
++
++Write-Host "示例定义已生成: $output"
++Write-Host "自检: $harness `"$output`" --iterations 20"
+diff --git a/scripts/build.ps1 b/scripts/build.ps1
+index cc0afe2..f2c06eb 100644
+--- a/scripts/build.ps1
++++ b/scripts/build.ps1
+@@ -46,3 +46,9 @@ if (-not (Test-Path (Join-Path $output "EBAPI.dll"))) {
+ }
+ 
+ Write-Host "如果构建日志出现 EBAPI stub 警告，请检查 EasyBimHome 是否指向包含 EBAPI.dll 的 EasyBIM 安装目录。"
++Write-Host ""
++$harness = Join-Path $output "EasyBim.RhinoInside.GhHarness.exe"
++$sample = Join-Path $root "samples\gh\minimal-box.ghx"
++Write-Host "GH Player 自检（无 EasyBIM 宿主）："
++Write-Host "  `"$harness`" --make-sample `"$sample`""
++Write-Host "  `"$harness`" `"$sample`" --iterations 20"
+diff --git a/scripts/deploy.ps1 b/scripts/deploy.ps1
+index 355de6f..886d2b0 100644
+--- a/scripts/deploy.ps1
++++ b/scripts/deploy.ps1
+@@ -34,6 +34,7 @@ $files = @(
+     "EasyBim.RhinoInside.Addin.dll",
+     "EasyBim.RhinoInside.Commands.dll",
+     "EasyBim.RhinoInside.Core.dll",
++    "EasyBim.RhinoInside.Grasshopper.dll",
+     "EasyBim.RhinoInside.RhinoPlugin.rhp",
+     $resolverAssembly
+ )
+diff --git a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+index 90fc24b..6225258 100644
+--- a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
++++ b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+@@ -17,6 +17,7 @@ namespace EasyBim.RhinoInside.Addin
+         const string TabName = "Rhino.Inside";
+         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
+         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
++        const string GhCommandName = "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand";
+         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
+ 
+         public Result OnStartup(ExternalCommandData commandData)
+@@ -36,6 +37,13 @@ namespace EasyBim.RhinoInside.Addin
+                     IconUri,
+                     TextAlignType.Bottom,
+                     "启动 Rhino.Inside 并执行一次 Brep→Mesh 验证");
++                ribbon.AddButton(
++                    group,
++                    "运行 GH 定义",
++                    GhCommandName,
++                    IconUri,
++                    TextAlignType.Bottom,
++                    "选择 .ghx，在插件进程内 headless 运行 Grasshopper 并 Bake 输出几何");
+                 ribbon.AddGroup(tab.Header.ToString(), group, true);
+ 
+                 EasyBimLog.Write("Addin", "OnStartup 完成：已注册 Ribbon 选项卡。");
+diff --git a/src/EasyBim.RhinoInside.Commands/EasyBim.RhinoInside.Commands.csproj b/src/EasyBim.RhinoInside.Commands/EasyBim.RhinoInside.Commands.csproj
+index 652e6e6..b3b33c5 100644
+--- a/src/EasyBim.RhinoInside.Commands/EasyBim.RhinoInside.Commands.csproj
++++ b/src/EasyBim.RhinoInside.Commands/EasyBim.RhinoInside.Commands.csproj
+@@ -9,6 +9,7 @@
+ 
+   <ItemGroup>
+     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
++    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
+ 
+     <!-- 无 EasyBIM 环境时使用编译占位程序集；Stub 输出在 bin\...\stub，且不复制到插件目录。 -->
+     <ProjectReference Include="..\..\build\EasyBim.Api.Stub\EasyBim.Api.Stub.csproj"
+diff --git a/src/EasyBim.RhinoInside.Commands/M0BrepToMeshCommand.cs b/src/EasyBim.RhinoInside.Commands/M0BrepToMeshCommand.cs
+index fb0a9f8..c29d576 100644
+--- a/src/EasyBim.RhinoInside.Commands/M0BrepToMeshCommand.cs
++++ b/src/EasyBim.RhinoInside.Commands/M0BrepToMeshCommand.cs
+@@ -1,5 +1,4 @@
+ using System;
+-using System.Diagnostics;
+ using System.Windows;
+ using System.Windows.Input;
+ using EBAPI.Core;
+@@ -23,7 +22,7 @@ namespace EasyBim.RhinoInside.Commands
+             {
+                 Mouse.OverrideCursor = Cursors.Wait;
+ 
+-                var start = RhinoHost.Start(GetHostWindowHandle());
++                var start = RhinoHost.Start(HostWindow.GetHandle());
+                 if (!start.Success)
+                 {
+                     MessageBox.Show(
+@@ -78,27 +77,5 @@ namespace EasyBim.RhinoInside.Commands
+             report += Environment.NewLine + Environment.NewLine + "日志目录：" + EasyBimLog.DirectoryPath;
+             return report;
+         }
+-
+-        static IntPtr GetHostWindowHandle()
+-        {
+-            try
+-            {
+-                var mainWindow = Application.Current == null ? null : Application.Current.MainWindow;
+-                if (mainWindow != null)
+-                {
+-                    var helper = new System.Windows.Interop.WindowInteropHelper(mainWindow);
+-                    if (helper.Handle != IntPtr.Zero)
+-                        return helper.Handle;
+-                }
+-
+-                var process = Process.GetCurrentProcess();
+-                return process.MainWindowHandle;
+-            }
+-            catch (Exception exception)
+-            {
+-                EasyBimLog.WriteException("M0BrepToMeshCommand.GetHostWindowHandle", exception);
+-                return IntPtr.Zero;
+-            }
+-        }
+     }
+ }
+diff --git a/src/EasyBim.RhinoInside.Commands/RunGhDefinitionCommand.cs b/src/EasyBim.RhinoInside.Commands/RunGhDefinitionCommand.cs
+new file mode 100644
+index 0000000..66a7135
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Commands/RunGhDefinitionCommand.cs
+@@ -0,0 +1,103 @@
++using System;
++using System.Diagnostics;
++using System.Windows;
++using System.Windows.Input;
++using EBAPI.Core;
++using EBAPI.Enums;
++using EasyBim.RhinoInside.Core;
++using EasyBim.RhinoInside.Grasshopper;
++
++namespace EasyBim.RhinoInside.Commands
++{
++    /// <summary>
++    /// EasyBIM 命令入口：选择 .ghx → headless 运行 → 报告输出 → Bake 到当前 Rhino 文档。
++    /// 命令字符串为 "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand"。
++    /// </summary>
++    [CommandType("Rhino.Inside", "运行 GH 定义")]
++    public sealed class RunGhDefinitionCommand : IExternalCommand
++    {
++        public Result Execute(ExternalCommandData commandData)
++        {
++            var previousCursor = Mouse.OverrideCursor;
++
++            try
++            {
++                Mouse.OverrideCursor = Cursors.Wait;
++
++                var start = RhinoHost.Start(HostWindow.GetHandle());
++                if (!start.Success)
++                {
++                    MessageBox.Show(
++                        BuildStartupFailureReport(start),
++                        "Rhino.Inside easyBIM - 启动失败",
++                        MessageBoxButton.OK,
++                        MessageBoxImage.Error);
++                    return Result.Failed;
++                }
++
++                var path = PickGhxFile();
++                if (string.IsNullOrEmpty(path))
++                    return Result.Succeeded; // 用户取消选择，不作为失败
++
++                var result = GhPlayer.Run(new GhRunRequest
++                {
++                    GhxPath = path,
++                    Bake = true
++                });
++
++                MessageBox.Show(
++                    result.ToReport(),
++                    "Rhino.Inside easyBIM - GH Player",
++                    MessageBoxButton.OK,
++                    result.Success ? MessageBoxImage.Information : MessageBoxImage.Error);
++
++                return result.Success ? Result.Succeeded : Result.Failed;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("RunGhDefinitionCommand", exception);
++                MessageBox.Show(
++                    "命令执行异常：" + Environment.NewLine + exception,
++                    "Rhino.Inside easyBIM - 异常",
++                    MessageBoxButton.OK,
++                    MessageBoxImage.Error);
++                return Result.Failed;
++            }
++            finally
++            {
++                Mouse.OverrideCursor = previousCursor;
++            }
++        }
++
++        static string PickGhxFile()
++        {
++            var dialog = new Microsoft.Win32.OpenFileDialog
++            {
++                Title = "选择 Grasshopper 定义 (.ghx)",
++                Filter = "Grasshopper 定义 (*.ghx)|*.ghx|所有文件 (*.*)|*.*",
++                CheckFileExists = true,
++                Multiselect = false
++            };
++
++            return dialog.ShowDialog() == true ? dialog.FileName : null;
++        }
++
++        static string BuildStartupFailureReport(RhinoHostStartResult start)
++        {
++            var report = start.Message;
++
++            if (start.Steps.Count > 0)
++            {
++                report += Environment.NewLine + Environment.NewLine + "已执行步骤：";
++                for (var i = 0; i < start.Steps.Count; i++)
++                    report += Environment.NewLine + "  " + (i + 1) + ". " + start.Steps[i];
++            }
++
++            if (start.Error != null)
++                report += Environment.NewLine + Environment.NewLine + start.Error;
++
++            report += Environment.NewLine + Environment.NewLine + "日志目录：" + EasyBimLog.DirectoryPath;
++            return report;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Core/EasyBim.RhinoInside.Core.csproj b/src/EasyBim.RhinoInside.Core/EasyBim.RhinoInside.Core.csproj
+index 5a1a4c3..8cbc62a 100644
+--- a/src/EasyBim.RhinoInside.Core/EasyBim.RhinoInside.Core.csproj
++++ b/src/EasyBim.RhinoInside.Core/EasyBim.RhinoInside.Core.csproj
+@@ -8,6 +8,7 @@
+   </PropertyGroup>
+ 
+   <ItemGroup>
++    <Reference Include="PresentationCore" />
+     <Reference Include="PresentationFramework" />
+     <Reference Include="WindowsBase" />
+   </ItemGroup>
+diff --git a/src/EasyBim.RhinoInside.Core/HostWindow.cs b/src/EasyBim.RhinoInside.Core/HostWindow.cs
+new file mode 100644
+index 0000000..042824b
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Core/HostWindow.cs
+@@ -0,0 +1,34 @@
++using System;
++using System.Diagnostics;
++using System.Windows;
++using System.Windows.Interop;
++
++namespace EasyBim.RhinoInside.Core
++{
++    /// <summary>
++    /// 宿主窗口句柄探测：Rhino.Inside 需要把 Rhino 窗口挂到宿主主窗口下。
++    /// </summary>
++    public static class HostWindow
++    {
++        public static IntPtr GetHandle()
++        {
++            try
++            {
++                var mainWindow = Application.Current == null ? null : Application.Current.MainWindow;
++                if (mainWindow != null)
++                {
++                    var helper = new WindowInteropHelper(mainWindow);
++                    if (helper.Handle != IntPtr.Zero)
++                        return helper.Handle;
++                }
++
++                return Process.GetCurrentProcess().MainWindowHandle;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("HostWindow.GetHandle", exception);
++                return IntPtr.Zero;
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj b/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
+new file mode 100644
+index 0000000..f3b9e7b
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
+@@ -0,0 +1,17 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <TargetFramework>net48</TargetFramework>
++    <AssemblyName>EasyBim.RhinoInside.Grasshopper</AssemblyName>
++    <RootNamespace>EasyBim.RhinoInside.Grasshopper</RootNamespace>
++    <OutputType>Library</OutputType>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
++  </ItemGroup>
++
++  <Import Project="..\..\build\RhinoApi.targets" />
++  <Import Project="..\..\build\GrasshopperSdk.targets" />
++
++</Project>
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhEngine.cs b/src/EasyBim.RhinoInside.Grasshopper/GhEngine.cs
+new file mode 100644
+index 0000000..7dcdbd2
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhEngine.cs
+@@ -0,0 +1,386 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Globalization;
++using Grasshopper;
++using Grasshopper.Kernel;
++using Grasshopper.Kernel.Data;
++using Grasshopper.Kernel.Special;
++using Grasshopper.Kernel.Types;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// headless Grasshopper 执行体：创建 GH_Document、读取 .ghx、注入输入、NewSolution、读取输出并 Bake。
++    /// 本类型集中出现 Grasshopper 类型，只能在 GrasshopperLoader 完成程序集加载后由 GhPlayer 经
++    /// NoInlining 边界调用。
++    /// </summary>
++    internal static class GhEngine
++    {
++        static readonly object Sync = new object();
++        static bool initialized;
++        static int libraryCount;
++
++        internal static void Run(GhRunRequest request, GhRunResult result)
++        {
++            EnsureInitialized(request, result);
++
++            if (!System.IO.File.Exists(request.GhxPath))
++                throw new System.IO.FileNotFoundException("找不到 .ghx 文件：" + request.GhxPath);
++
++            var io = new GH_DocumentIO();
++            if (!io.Open(request.GhxPath))
++            {
++                throw new InvalidOperationException(
++                    "Grasshopper 无法打开定义：" + request.GhxPath +
++                    "。请确认文件是 .ghx（XML）格式，且由当前 Grasshopper 版本保存。");
++            }
++
++            var document = io.Document;
++            if (document == null)
++                throw new InvalidOperationException("GH_DocumentIO 返回了空文档：" + request.GhxPath);
++
++            // headless：不启用文档，避免向 Rhino 视口绘制 GH 预览（无 Canvas 时预览会失败）。
++            document.Enabled = false;
++            result.Steps.Add("已读取 GH 定义（headless，Enabled = false）");
++
++            CountObjects(document, result);
++            AssertNoProxies(document);
++
++            if (request.Inputs.Count > 0)
++                ApplyInputs(document, request, result);
++
++            var watch = Stopwatch.StartNew();
++            document.NewSolution(true, GH_SolutionMode.Silent);
++            watch.Stop();
++
++            result.SolutionMs = watch.ElapsedMilliseconds;
++            result.SolutionState = document.SolutionState.ToString();
++            result.Steps.Add("NewSolution(expireAllObjects = true, Silent) 完成，状态 " + result.SolutionState);
++
++            CollectRuntimeMessages(document, result);
++            CollectOutputs(document, request, result);
++        }
++
++        internal static void EnsureInitialized(GhRunRequest request, GhRunResult result)
++        {
++            lock (Sync)
++            {
++                if (initialized)
++                {
++                    result.LibraryCount = libraryCount;
++                    result.Steps.Add("Grasshopper 运行时已初始化（复用当前进程）");
++                    return;
++                }
++
++                if (!Instances.RunningHeadless)
++                {
++                    // Instances.RunHeadless() 为 internal；GH_RhinoScriptInterface.RunHeadless() 是公开的同义入口。
++                    var scriptInterface = new global::Grasshopper.Plugin.GH_RhinoScriptInterface();
++                    scriptInterface.RunHeadless();
++                    result.Steps.Add("GH_RhinoScriptInterface.RunHeadless()");
++                }
++
++                // 触发内核组件注册（GH_ComponentServer 为懒加载）。
++                var server = Instances.ComponentServer;
++                result.Steps.Add("ComponentServer 已初始化");
++
++                if (request.LoadExternalLibraries)
++                {
++                    // Rhino 8 的标准几何组件（Construct Box、Mesh 等）位于外部 .gha，不加载会出现 proxy。
++                    var files = GH_ComponentServer.ExternalFiles(false, false);
++                    result.Steps.Add("扫描到外部 GH 组件库 " + files.Count + " 个");
++
++                    if (files.Count > 0)
++                        server.LoadExternalFiles(false);
++
++                    for (var i = 0; i < server.LoadingExceptions.Count; i++)
++                    {
++                        var exception = server.LoadingExceptions[i];
++                        result.Warnings.Add("组件库加载失败：" + exception);
++                    }
++                }
++
++                result.LibraryCount = server.Libraries.Count;
++                libraryCount = result.LibraryCount;
++                result.Steps.Add("已加载组件库 " + result.LibraryCount + " 个");
++
++                initialized = true;
++            }
++        }
++
++        static void CountObjects(GH_Document document, GhRunResult result)
++        {
++            var components = 0;
++            var parameters = 0;
++
++            for (var i = 0; i < document.Objects.Count; i++)
++            {
++                var obj = document.Objects[i];
++                if (obj is IGH_Component)
++                    components++;
++                else if (obj is IGH_Param)
++                    parameters++;
++            }
++
++            result.ComponentCount = components;
++            result.ParamCount = parameters;
++            result.Steps.Add("组件 " + components + " 个，参数 " + parameters + " 个");
++        }
++
++        static void AssertNoProxies(GH_Document document)
++        {
++            var proxies = new List<string>();
++
++            for (var i = 0; i < document.Objects.Count; i++)
++            {
++                var obj = document.Objects[i];
++                if (obj == null)
++                    continue;
++
++                var isProxy = obj is IGH_ProxyParameter ||
++                              obj.GetType().Name.IndexOf("Proxy", StringComparison.OrdinalIgnoreCase) >= 0;
++
++                if (isProxy && proxies.Count < 10)
++                    proxies.Add(obj.NickName + " (" + obj.GetType().Name + ")");
++            }
++
++            if (proxies.Count > 0)
++            {
++                throw new InvalidOperationException(
++                    "定义包含未注册组件（proxy）：" + string.Join(", ", proxies.ToArray()) +
++                    "。请安装对应 Grasshopper 插件，或改用只依赖 Rhino 自带组件的定义。");
++            }
++        }
++
++        static void ApplyInputs(GH_Document document, GhRunRequest request, GhRunResult result)
++        {
++            foreach (var input in request.Inputs)
++            {
++                var parameters = FindParameters(document, input.Key);
++                if (parameters.Count == 0)
++                {
++                    result.MissingInputs.Add(input.Key);
++                    continue;
++                }
++
++                for (var i = 0; i < parameters.Count; i++)
++                    SetParameterValue(parameters[i], input.Value, result);
++
++                result.AppliedInputCount++;
++                result.Steps.Add("输入 " + input.Key + " → " + parameters.Count + " 个参数");
++            }
++        }
++
++        static List<IGH_Param> FindParameters(GH_Document document, string name)
++        {
++            var matches = new List<IGH_Param>();
++
++            for (var i = 0; i < document.Objects.Count; i++)
++            {
++                var parameter = document.Objects[i] as IGH_Param;
++                if (parameter == null)
++                    continue;
++
++                if (NameEquals(parameter.NickName, name) || NameEquals(parameter.Name, name))
++                    matches.Add(parameter);
++            }
++
++            return matches;
++        }
++
++        static void SetParameterValue(IGH_Param parameter, object value, GhRunResult result)
++        {
++            var slider = parameter as GH_NumberSlider;
++            if (slider != null)
++            {
++                var number = ConvertToDecimal(value);
++                if (!slider.TrySetSliderValue(number))
++                    slider.SetSliderValue(number);
++
++                result.Steps.Add("滑杆 " + parameter.NickName + " = " + number.ToString(CultureInfo.InvariantCulture));
++                return;
++            }
++
++            // GH_PersistentParam<T> 的脚本接口：先清空再加持久数据，NewSolution 会按持久数据收集。
++            var type = parameter.GetType();
++            var clear = type.GetMethod("Script_ClearPersistentData", Type.EmptyTypes);
++            var add = type.GetMethod("Script_AddPersistentData", new[] { typeof(List<object>) });
++
++            if (clear != null && add != null)
++            {
++                clear.Invoke(parameter, null);
++                add.Invoke(parameter, new object[] { new List<object> { value } });
++                result.Steps.Add("参数 " + parameter.NickName + " 已写入持久数据");
++                return;
++            }
++
++            parameter.AddVolatileData(new GH_Path(0), 0, value);
++            result.Warnings.Add("参数 " + parameter.NickName + " 不支持持久数据写入，已退回 VolatileData 注入。");
++        }
++
++        static decimal ConvertToDecimal(object value)
++        {
++            if (value == null)
++                throw new InvalidOperationException("输入值为 null，无法写入数字滑杆。");
++
++            if (value is decimal)
++                return (decimal)value;
++
++            if (value is double)
++            {
++                var number = (double)value;
++                if (double.IsNaN(number) || double.IsInfinity(number))
++                    throw new InvalidOperationException("输入值 " + number + " 不是有效数字。");
++
++                return Convert.ToDecimal(number, CultureInfo.InvariantCulture);
++            }
++
++            if (value is int || value is long || value is float || value is short || value is byte)
++                return Convert.ToDecimal(value, CultureInfo.InvariantCulture);
++
++            if (value is string)
++                return decimal.Parse((string)value, NumberStyles.Float, CultureInfo.InvariantCulture);
++
++            throw new InvalidOperationException("输入值类型 " + value.GetType().Name + " 无法写入数字滑杆。");
++        }
++
++        static void CollectRuntimeMessages(GH_Document document, GhRunResult result)
++        {
++            for (var i = 0; i < document.Objects.Count; i++)
++            {
++                var active = document.Objects[i] as IGH_ActiveObject;
++                if (active == null)
++                    continue;
++
++                if (active.RuntimeMessageLevel == GH_RuntimeMessageLevel.Error)
++                {
++                    var errors = active.RuntimeMessages(GH_RuntimeMessageLevel.Error);
++                    for (var e = 0; e < errors.Count; e++)
++                        result.RuntimeErrors.Add(active.NickName + ": " + errors[e]);
++                }
++                else if (active.RuntimeMessageLevel == GH_RuntimeMessageLevel.Warning && result.Warnings.Count < 20)
++                {
++                    var warnings = active.RuntimeMessages(GH_RuntimeMessageLevel.Warning);
++                    for (var w = 0; w < warnings.Count; w++)
++                        result.Warnings.Add(active.NickName + ": " + warnings[w]);
++                }
++            }
++        }
++
++        static void CollectOutputs(GH_Document document, GhRunRequest request, GhRunResult result)
++        {
++            for (var i = 0; i < document.Objects.Count; i++)
++            {
++                var parameter = document.Objects[i] as IGH_Param;
++                if (parameter == null || parameter is GH_NumberSlider)
++                    continue;
++
++                if (!IsRequestedOutput(parameter, request))
++                    continue;
++
++                var structure = parameter.VolatileData;
++                if (structure == null || structure.DataCount == 0)
++                    continue;
++
++                var info = new GhOutputInfo
++                {
++                    NickName = parameter.NickName,
++                    Name = parameter.Name,
++                    ParamType = parameter.GetType().Name,
++                    DataCount = structure.DataCount
++                };
++
++                var geometries = new List<GeometryBase>();
++                var unsupported = new List<string>();
++
++                var branches = structure.StructureProxy;
++                if (branches == null)
++                    continue;
++
++                for (var p = 0; p < branches.Count; p++)
++                {
++                    var branch = branches[p];
++                    if (branch == null)
++                        continue;
++
++                    for (var b = 0; b < branch.Count; b++)
++                    {
++                        var raw = branch[b];
++                        if (raw == null)
++                            continue;
++
++                        var goo = raw as IGH_Goo;
++                        var value = goo != null ? goo.ScriptVariable() : raw;
++                        if (goo != null)
++                            info.TypeNames.Add(goo.TypeName);
++
++                        GhGeometryConverter.Convert(value, geometries, unsupported);
++                    }
++                }
++
++                info.GeometryCount = geometries.Count;
++                info.GeometrySummary = Summarize(geometries);
++
++                for (var u = 0; u < unsupported.Count; u++)
++                {
++                    if (!info.UnsupportedTypes.Contains(unsupported[u]))
++                        info.UnsupportedTypes.Add(unsupported[u]);
++                }
++
++                result.Outputs.Add(info);
++                result.OutputParamCount++;
++                result.GeometryCount += info.GeometryCount;
++                result.UnsupportedCount += unsupported.Count;
++
++                if (request.Bake && geometries.Count > 0)
++                    GhGeometryConverter.Bake(geometries, parameter.NickName, result);
++            }
++        }
++
++        static bool IsRequestedOutput(IGH_Param parameter, GhRunRequest request)
++        {
++            if (request.OutputNickNames.Count == 0)
++                return true;
++
++            for (var i = 0; i < request.OutputNickNames.Count; i++)
++            {
++                var name = request.OutputNickNames[i];
++                if (NameEquals(parameter.NickName, name) || NameEquals(parameter.Name, name))
++                    return true;
++            }
++
++            return false;
++        }
++
++        static string Summarize(IList<GeometryBase> geometries)
++        {
++            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
++            var order = new List<string>();
++
++            for (var i = 0; i < geometries.Count; i++)
++            {
++                var key = GhGeometryConverter.Describe(geometries[i]);
++                if (!counts.ContainsKey(key))
++                {
++                    counts[key] = 0;
++                    order.Add(key);
++                }
++
++                counts[key] = counts[key] + 1;
++            }
++
++            var parts = new List<string>();
++            for (var i = 0; i < order.Count; i++)
++                parts.Add(order[i] + "×" + counts[order[i]].ToString(CultureInfo.InvariantCulture));
++
++            return string.Join(", ", parts.ToArray());
++        }
++
++        static bool NameEquals(string left, string right)
++        {
++            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhGeometryConverter.cs b/src/EasyBim.RhinoInside.Grasshopper/GhGeometryConverter.cs
+new file mode 100644
+index 0000000..a2f875f
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhGeometryConverter.cs
+@@ -0,0 +1,161 @@
++using System;
++using System.Collections;
++using System.Collections.Generic;
++using Rhino;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// GH 输出值 → Rhino 几何的转换与 Bake。刻意不引用 Grasshopper 类型，
++    /// 便于在只有 RhinoCommon 的上下文里复用与排查。
++    /// </summary>
++    internal static class GhGeometryConverter
++    {
++        internal static void Convert(object value, IList<GeometryBase> geometries, IList<string> unsupported)
++        {
++            if (value == null)
++                return;
++
++            var geometry = value as GeometryBase;
++            if (geometry != null)
++            {
++                if (geometry.IsValid)
++                    geometries.Add(geometry);
++                else
++                    unsupported.Add("无效几何(" + Describe(geometry) + ")");
++
++                return;
++            }
++
++            var box = value as Box?;
++            if (box.HasValue)
++            {
++                var brep = Brep.CreateFromBox(box.Value);
++                if (brep != null)
++                    geometries.Add(brep);
++                else
++                    unsupported.Add("Box");
++
++                return;
++            }
++
++            if (value is Point3d)
++            {
++                geometries.Add(new Point((Point3d)value));
++                return;
++            }
++
++            if (value is Line)
++            {
++                geometries.Add(new LineCurve((Line)value));
++                return;
++            }
++
++            if (value is Circle)
++            {
++                geometries.Add(((Circle)value).ToNurbsCurve());
++                return;
++            }
++
++            if (value is Arc)
++            {
++                geometries.Add(new ArcCurve((Arc)value));
++                return;
++            }
++
++            if (value is Rectangle3d)
++            {
++                geometries.Add(((Rectangle3d)value).ToNurbsCurve());
++                return;
++            }
++
++            var text = value as string;
++            if (text != null)
++            {
++                unsupported.Add("string");
++                return;
++            }
++
++            var items = value as IEnumerable;
++            if (items != null)
++            {
++                foreach (var item in items)
++                    Convert(item, geometries, unsupported);
++
++                return;
++            }
++
++            unsupported.Add(value.GetType().Name);
++        }
++
++        internal static string Describe(GeometryBase geometry)
++        {
++            if (geometry is Brep)
++                return "Brep";
++            if (geometry is Mesh)
++                return "Mesh";
++            if (geometry is Extrusion)
++                return "Extrusion";
++            if (geometry is Surface)
++                return "Surface";
++            if (geometry is Curve)
++                return "Curve";
++            if (geometry is PointCloud)
++                return "PointCloud";
++            if (geometry is Point)
++                return "Point";
++            if (geometry is SubD)
++                return "SubD";
++
++            return geometry.GetType().Name;
++        }
++
++        internal static void Bake(IEnumerable<GeometryBase> geometries, string name, GhRunResult result)
++        {
++            var document = RhinoDoc.ActiveDoc;
++            if (document == null)
++            {
++                result.Warnings.Add("当前没有活动 Rhino 文档，跳过 Bake。");
++                return;
++            }
++
++            uint undoSerial = 0;
++            try
++            {
++                undoSerial = document.BeginUndoRecord("Rhino.Inside easyBIM: 运行 GH 定义");
++            }
++            catch (Exception exception)
++            {
++                result.Warnings.Add("无法开始 Undo 记录：" + exception.Message);
++            }
++
++            try
++            {
++                var added = 0;
++                foreach (var geometry in geometries)
++                {
++                    var attributes = document.CreateDefaultAttributes();
++                    if (!string.IsNullOrEmpty(name))
++                        attributes.Name = name;
++
++                    var id = document.Objects.Add(geometry, attributes);
++                    if (id != Guid.Empty)
++                    {
++                        result.BakedObjectIds.Add(id);
++                        added++;
++                    }
++                }
++
++                result.BakedCount += added;
++                if (added > 0)
++                    document.Views.Redraw();
++            }
++            finally
++            {
++                if (undoSerial != 0)
++                    document.EndUndoRecord(undoSerial);
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhPlayer.cs b/src/EasyBim.RhinoInside.Grasshopper/GhPlayer.cs
+new file mode 100644
+index 0000000..949aca5
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhPlayer.cs
+@@ -0,0 +1,141 @@
++using System;
++using System.Diagnostics;
++using System.Runtime.CompilerServices;
++using EasyBim.RhinoInside.Core;
++using Rhino;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// GH Player 公共入口：加载 Grasshopper、运行 .ghx、读取输出并可选 Bake。
++    ///
++    /// 线程要求：所有调用必须发生在 Rhino UI 线程（STA）。EasyBIM 命令与 Rhino 命令天然在 UI 线程；
++    /// 自建线程必须先切到 STA 并通过 RhinoApp.InvokeOnUiThread 调度。
++    /// </summary>
++    public static class GhPlayer
++    {
++        /// <summary>
++        /// 运行一个 .ghx 定义。失败时返回 Success = false，并在 Message / Error 中给出可操作原因。
++        /// </summary>
++        public static GhRunResult Run(GhRunRequest request)
++        {
++            var result = new GhRunResult();
++            var watch = Stopwatch.StartNew();
++
++            try
++            {
++                if (request == null)
++                    throw new ArgumentNullException("request");
++
++                if (string.IsNullOrEmpty(request.GhxPath))
++                    throw new ArgumentException("必须提供 .ghx 路径。", "request");
++
++                result.GhxPath = request.GhxPath;
++
++                try
++                {
++                    result.RhinoVersion = RhinoApp.Version.ToString();
++                }
++                catch (Exception exception)
++                {
++                    throw new InvalidOperationException(
++                        "RhinoCommon 不可用：请先通过 RhinoHost 启动 RhinoCore。", exception);
++                }
++
++                GhThreadGuard.AssertRhinoUiThread();
++
++                result.Steps.Add("加载 Grasshopper 程序集");
++                var load = GrasshopperLoader.EnsureLoaded();
++                result.Grasshopper = load;
++                if (!load.Success)
++                    throw new InvalidOperationException(load.Message, load.Error);
++
++                result.Steps.Add("程序集就绪，开始运行定义");
++                RunCore(request, result);
++
++                result.Success = result.RuntimeErrors.Count == 0 &&
++                                 (result.GeometryCount > 0 || result.BakedCount > 0);
++
++                if (!result.Success)
++                {
++                    if (result.RuntimeErrors.Count > 0)
++                        result.Message = "GH 求解出现错误，详见“求解错误”。";
++                    else if (result.OutputParamCount == 0)
++                        result.Message = "定义中没有可读取的输出。请在 Grasshopper 中把结果接到 Geometry 参数并保存 .ghx。";
++                    else
++                        result.Message = "求解完成，但输出中没有可 Bake 的 Rhino 几何（见“不支持类型”）。";
++                }
++                else
++                {
++                    result.Message = "GH 定义运行成功。";
++                }
++            }
++            catch (Exception exception)
++            {
++                result.Success = false;
++                result.Error = exception;
++                if (string.IsNullOrEmpty(result.Message))
++                    result.Message = "GH 定义运行失败：" + exception.Message;
++            }
++            finally
++            {
++                watch.Stop();
++                result.TotalMs = watch.ElapsedMilliseconds;
++                result.LogFile = EasyBimLog.Write("GH", result.ToReport() + Environment.NewLine);
++            }
++
++            return result;
++        }
++
++        /// <summary>
++        /// 在当前 Rhino/GH 环境中生成最小示例定义（Number Slider → Construct Box → Geometry）。
++        /// 示例必须由 GH 自身序列化，避免手写 .ghx 与 GH 版本不兼容。
++        /// </summary>
++        public static void WriteSampleGhx(string path)
++        {
++            if (string.IsNullOrEmpty(path))
++                throw new ArgumentException("必须提供示例 .ghx 输出路径。", "path");
++
++            GhThreadGuard.AssertRhinoUiThread();
++
++            var load = GrasshopperLoader.EnsureLoaded();
++            if (!load.Success)
++                throw new InvalidOperationException(load.Message, load.Error);
++
++            WriteSampleCore(path);
++            EasyBimLog.Write("GH.Sample", "示例定义已生成：" + path);
++        }
++
++        // RhinoCommon / Grasshopper 的加载边界：EnsureLoaded 完成前不 JIT 这些方法。
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        static void RunCore(GhRunRequest request, GhRunResult result)
++        {
++            GhEngine.Run(request, result);
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        static void WriteSampleCore(string path)
++        {
++            // 示例里的 Construct Box 来自外部 .gha，必须先把 GH 运行时与组件库初始化好。
++            var result = new GhRunResult();
++            GhEngine.EnsureInitialized(new GhRunRequest(), result);
++            GhSampleBuilder.CreateMinimalBox(path);
++        }
++    }
++
++    /// <summary>
++    /// Rhino/GH 调用线程约束。RhinoCore 与 Grasshopper 都要求宿主 UI 线程（STA）。
++    /// </summary>
++    public static class GhThreadGuard
++    {
++        public static void AssertRhinoUiThread()
++        {
++            if (RhinoApp.InvokeRequired)
++            {
++                throw new InvalidOperationException(
++                    "Grasshopper 必须在 Rhino UI 线程（STA）执行：当前线程不是 Rhino UI 线程。" +
++                    "请从 EasyBIM / Rhino 命令（UI 线程）调用，或在自建 STA 线程中通过 RhinoApp.InvokeOnUiThread 调度后再运行。");
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhRunRequest.cs b/src/EasyBim.RhinoInside.Grasshopper/GhRunRequest.cs
+new file mode 100644
+index 0000000..1071ae3
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhRunRequest.cs
+@@ -0,0 +1,40 @@
++using System;
++using System.Collections.Generic;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 一次 GH 定义运行请求。
++    /// </summary>
++    public sealed class GhRunRequest
++    {
++        public GhRunRequest()
++        {
++            Inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
++            OutputNickNames = new List<string>();
++            LoadExternalLibraries = true;
++            Bake = false;
++        }
++
++        /// <summary>.ghx 文件绝对路径。</summary>
++        public string GhxPath { get; set; }
++
++        /// <summary>
++        /// 按输入端 NickName（或 Name）注入的数据。
++        /// 数字滑杆走 GH_NumberSlider.TrySetSliderValue，其余输入走 Script_AddPersistentData。
++        /// </summary>
++        public Dictionary<string, object> Inputs { get; private set; }
++
++        /// <summary>只读取这些输出参数 NickName；为空时读取所有顶层参数输出。</summary>
++        public List<string> OutputNickNames { get; private set; }
++
++        /// <summary>是否把输出几何 Bake 到当前 Rhino 文档。</summary>
++        public bool Bake { get; set; }
++
++        /// <summary>
++        /// 是否加载 Rhino 安装目录与 AppData 下的 .gha 组件库。
++        /// Rhino 8 的标准几何组件（Construct Box 等）位于外部 .gha，关闭后定义会出现 proxy。
++        /// </summary>
++        public bool LoadExternalLibraries { get; set; }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhRunResult.cs b/src/EasyBim.RhinoInside.Grasshopper/GhRunResult.cs
+new file mode 100644
+index 0000000..6cb306c
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhRunResult.cs
+@@ -0,0 +1,207 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.Text;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 单个输出参数（顶层 GH 参数）的读取结果。
++    /// </summary>
++    public sealed class GhOutputInfo
++    {
++        public GhOutputInfo()
++        {
++            TypeNames = new List<string>();
++            UnsupportedTypes = new List<string>();
++        }
++
++        public string NickName { get; set; }
++
++        public string Name { get; set; }
++
++        public string ParamType { get; set; }
++
++        public int DataCount { get; set; }
++
++        public int GeometryCount { get; set; }
++
++        /// <summary>例如 "Brep×1, Mesh×2"。</summary>
++        public string GeometrySummary { get; set; }
++
++        /// <summary>GH 数据类型（IGH_Goo.TypeName），用于排查“输出为空/类型不支持”。</summary>
++        public List<string> TypeNames { get; private set; }
++
++        public List<string> UnsupportedTypes { get; private set; }
++
++        public string ToLine()
++        {
++            var builder = new StringBuilder();
++            builder.Append(NickName);
++            builder.Append(" [").Append(ParamType).Append("]");
++            builder.Append(" 数据 ").Append(DataCount.ToString(CultureInfo.InvariantCulture));
++            builder.Append("，几何 ").Append(GeometryCount.ToString(CultureInfo.InvariantCulture));
++
++            if (!string.IsNullOrEmpty(GeometrySummary))
++                builder.Append("（").Append(GeometrySummary).Append("）");
++
++            var typeNames = DistinctTypeNames();
++            if (typeNames.Count > 0)
++                builder.Append("，GH 类型 ").Append(string.Join("/", typeNames.ToArray()));
++
++            if (UnsupportedTypes.Count > 0)
++                builder.Append("，不支持 ").Append(string.Join(", ", UnsupportedTypes.ToArray()));
++
++            return builder.ToString();
++        }
++
++        List<string> DistinctTypeNames()
++        {
++            var names = new List<string>();
++            for (var i = 0; i < TypeNames.Count && names.Count < 5; i++)
++            {
++                if (!names.Contains(TypeNames[i]))
++                    names.Add(TypeNames[i]);
++            }
++
++            return names;
++        }
++    }
++
++    /// <summary>
++    /// GH 定义运行结果，用于命令对话框与日志留档。
++    /// </summary>
++    public sealed class GhRunResult
++    {
++        public GhRunResult()
++        {
++            Outputs = new List<GhOutputInfo>();
++            BakedObjectIds = new List<Guid>();
++            Warnings = new List<string>();
++            Steps = new List<string>();
++            MissingInputs = new List<string>();
++            RuntimeErrors = new List<string>();
++        }
++
++        public bool Success { get; set; }
++
++        public string Message { get; set; }
++
++        public string GhxPath { get; set; }
++
++        public string RhinoVersion { get; set; }
++
++        public GrasshopperLoadInfo Grasshopper { get; set; }
++
++        public int LibraryCount { get; set; }
++
++        public int ComponentCount { get; set; }
++
++        public int ParamCount { get; set; }
++
++        public int AppliedInputCount { get; set; }
++
++        public List<string> MissingInputs { get; private set; }
++
++        public string SolutionState { get; set; }
++
++        public long SolutionMs { get; set; }
++
++        public long TotalMs { get; set; }
++
++        public int OutputParamCount { get; set; }
++
++        public int GeometryCount { get; set; }
++
++        public int UnsupportedCount { get; set; }
++
++        public int BakedCount { get; set; }
++
++        public List<Guid> BakedObjectIds { get; private set; }
++
++        public List<string> RuntimeErrors { get; private set; }
++
++        public List<string> Warnings { get; private set; }
++
++        public List<string> Steps { get; private set; }
++
++        public List<GhOutputInfo> Outputs { get; private set; }
++
++        public Exception Error { get; set; }
++
++        public string LogFile { get; set; }
++
++        public string ToReport()
++        {
++            var builder = new StringBuilder();
++            builder.AppendLine("Rhino.Inside easyBIM — GH Player");
++            builder.AppendLine("状态: " + (Success ? "成功" : "失败"));
++            builder.AppendLine("定义: " + (GhxPath ?? "未指定"));
++            builder.AppendLine("Rhino: " + (RhinoVersion ?? "未知"));
++
++            if (Grasshopper != null)
++            {
++                builder.AppendLine("Grasshopper: " + (Grasshopper.GrasshopperVersion ?? "未知") +
++                                   "  (" + (Grasshopper.GrasshopperPath ?? "未加载") + ")");
++                builder.AppendLine("GH_IO: " + (Grasshopper.GhIoVersion ?? "未知"));
++            }
++
++            builder.AppendLine("组件库: " + LibraryCount.ToString(CultureInfo.InvariantCulture) +
++                               "，组件: " + ComponentCount.ToString(CultureInfo.InvariantCulture) +
++                               "，参数: " + ParamCount.ToString(CultureInfo.InvariantCulture));
++            builder.AppendLine("求解: " + SolutionState + "，" + SolutionMs.ToString(CultureInfo.InvariantCulture) + " ms");
++            builder.AppendLine("总耗时: " + TotalMs.ToString(CultureInfo.InvariantCulture) + " ms");
++            builder.AppendLine("输出参数: " + OutputParamCount.ToString(CultureInfo.InvariantCulture) +
++                               "，几何: " + GeometryCount.ToString(CultureInfo.InvariantCulture) +
++                               "，不支持类型: " + UnsupportedCount.ToString(CultureInfo.InvariantCulture));
++
++            if (BakedCount > 0)
++                builder.AppendLine("Bake 到当前文档: " + BakedCount.ToString(CultureInfo.InvariantCulture) + " 个对象");
++
++            if (!string.IsNullOrEmpty(Message))
++                builder.AppendLine("说明: " + Message);
++
++            if (MissingInputs.Count > 0)
++                builder.AppendLine("未找到的输入: " + string.Join(", ", MissingInputs.ToArray()));
++
++            if (RuntimeErrors.Count > 0)
++            {
++                builder.AppendLine();
++                builder.AppendLine("求解错误:");
++                for (var i = 0; i < RuntimeErrors.Count; i++)
++                    builder.AppendLine("  - " + RuntimeErrors[i]);
++            }
++
++            if (Warnings.Count > 0)
++            {
++                builder.AppendLine();
++                builder.AppendLine("警告:");
++                for (var i = 0; i < Warnings.Count; i++)
++                    builder.AppendLine("  - " + Warnings[i]);
++            }
++
++            if (Outputs.Count > 0)
++            {
++                builder.AppendLine();
++                builder.AppendLine("输出:");
++                for (var i = 0; i < Outputs.Count; i++)
++                    builder.AppendLine("  " + (i + 1) + ". " + Outputs[i].ToLine());
++            }
++
++            if (Error != null)
++                builder.AppendLine(Environment.NewLine + "异常: " + Error);
++
++            builder.AppendLine(Environment.NewLine + "日志: " + (LogFile ?? "未写入"));
++
++            if (Steps.Count > 0)
++            {
++                builder.AppendLine();
++                builder.AppendLine("步骤:");
++                for (var i = 0; i < Steps.Count; i++)
++                    builder.AppendLine("  " + (i + 1) + ". " + Steps[i]);
++            }
++
++            return builder.ToString();
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GhSampleBuilder.cs b/src/EasyBim.RhinoInside.Grasshopper/GhSampleBuilder.cs
+new file mode 100644
+index 0000000..1501e4d
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GhSampleBuilder.cs
+@@ -0,0 +1,113 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using Grasshopper;
++using Grasshopper.Kernel;
++using Grasshopper.Kernel.Parameters;
++using Grasshopper.Kernel.Special;
++using Grasshopper.Kernel.Types;
++using Rhino.Geometry;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 用 GH 自身 API 构建最小示例定义：Number Slider → Construct Box → Geometry 参数。
++    /// 这样 samples/gh 下的 .ghx 由当前 GH 版本序列化，不需要手工编写 XML。
++    /// </summary>
++    internal static class GhSampleBuilder
++    {
++        const string ConstructBoxComponentName = "Construct Box";
++        const string OutputParameterNickName = "OUT";
++        const decimal DefaultSize = 20m;
++
++        internal static void CreateMinimalBox(string path)
++        {
++            var directory = Path.GetDirectoryName(path);
++            if (!string.IsNullOrEmpty(directory))
++                Directory.CreateDirectory(directory);
++
++            var document = new GH_Document();
++            document.Enabled = false;
++
++            var slider = CreateSizeSlider(document);
++
++            var proxy = Instances.ComponentServer.FindObjectByName(ConstructBoxComponentName, true, true);
++            if (proxy == null)
++            {
++                throw new InvalidOperationException(
++                    "未找到 \"" + ConstructBoxComponentName + "\" 组件。请确认 Rhino 安装完整，" +
++                    "且 GH 组件库已加载（本工具会加载外部 .gha）。");
++            }
++
++            var component = proxy.CreateInstance() as IGH_Component;
++            if (component == null)
++            {
++                throw new InvalidOperationException(
++                    "\"" + ConstructBoxComponentName + "\" 代理无法创建组件实例（类型：" +
++                    (proxy.Type == null ? "未知" : proxy.Type.FullName) + "）。");
++            }
++
++            component.CreateAttributes();
++            document.AddObject(component, false, document.Objects.Count);
++
++            var output = new Param_Geometry();
++            output.CreateAttributes();
++            output.NickName = OutputParameterNickName;
++            document.AddObject(output, false, document.Objects.Count);
++
++            // Construct Box 的 Plane 输入没有上游会报 “failed to collect data”，这里注入 World XY；
++            // 其余数值输入（X/Y/Z）接到同一个尺寸滑杆。
++            IGH_Param planeInput = null;
++            var numericInputs = new List<IGH_Param>();
++            for (var i = 0; i < component.Params.Input.Count; i++)
++            {
++                var input = component.Params.Input[i];
++                if (input.Name != null && input.Name.IndexOf("Plane", StringComparison.OrdinalIgnoreCase) >= 0)
++                    planeInput = input;
++                else
++                    numericInputs.Add(input);
++            }
++
++            if (planeInput != null)
++                AttachWorldXyPlane(planeInput);
++
++            for (var i = 0; i < numericInputs.Count; i++)
++                numericInputs[i].AddSource(slider);
++
++            output.AddSource(component.Params.Output[0]);
++
++            var io = new GH_DocumentIO(document);
++            if (!io.SaveQuiet(path))
++                throw new InvalidOperationException("保存示例 .ghx 失败：" + path);
++        }
++
++        static void AttachWorldXyPlane(IGH_Param input)
++        {
++            var persistent = input as GH_PersistentParam<GH_Plane>;
++            if (persistent == null)
++            {
++                throw new InvalidOperationException(
++                    "Construct Box 的 Plane 输入不是可持久化参数（" + input.GetType().Name +
++                    "），无法注入 World XY 平面。");
++            }
++
++            persistent.SetPersistentData(new GH_Plane(Plane.WorldXY));
++        }
++
++        static GH_NumberSlider CreateSizeSlider(GH_Document document)
++        {
++            var slider = new GH_NumberSlider();
++            slider.CreateAttributes();
++            slider.NickName = "Size";
++            slider.Slider.Minimum = 1m;
++            slider.Slider.Maximum = 100m;
++
++            if (!slider.TrySetSliderValue(DefaultSize))
++                slider.SetSliderValue(DefaultSize);
++
++            slider.Slider.FixValue();
++            document.AddObject(slider, false, document.Objects.Count);
++            return slider;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoadInfo.cs b/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoadInfo.cs
+new file mode 100644
+index 0000000..fe2912c
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoadInfo.cs
+@@ -0,0 +1,69 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.Text;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// Grasshopper 程序集加载结果：记录来源目录、版本与加载顺序，便于在 Windows 上核对。
++    /// </summary>
++    public sealed class GrasshopperLoadInfo
++    {
++        public GrasshopperLoadInfo()
++        {
++            LoadOrder = new List<string>();
++            Warnings = new List<string>();
++        }
++
++        public bool Success { get; set; }
++
++        /// <summary>Rhino 进程启动前 Grasshopper 是否已由其他途径加载（例如用户已打开 GH 界面）。</summary>
++        public bool AlreadyLoaded { get; set; }
++
++        public string RhinoSystemDirectory { get; set; }
++
++        public string GrasshopperPath { get; set; }
++
++        public string GrasshopperVersion { get; set; }
++
++        public string GhIoPath { get; set; }
++
++        public string GhIoVersion { get; set; }
++
++        public long DurationMs { get; set; }
++
++        public string Message { get; set; }
++
++        public Exception Error { get; set; }
++
++        /// <summary>实际加载顺序，例如 "GH_IO.dll (8.0.23304.9001)"、"Grasshopper.dll (8.0.23304.9001)"。</summary>
++        public List<string> LoadOrder { get; private set; }
++
++        public List<string> Warnings { get; private set; }
++
++        public string ToReport()
++        {
++            var builder = new StringBuilder();
++            builder.AppendLine("Grasshopper 程序集");
++            builder.AppendLine("  状态: " + (Success ? "已加载" : "未加载"));
++            builder.AppendLine("  Rhino System 目录: " + (RhinoSystemDirectory ?? "未知"));
++            builder.AppendLine("  GH_IO: " + (GhIoPath ?? "未加载") + " (" + (GhIoVersion ?? "未知") + ")");
++            builder.AppendLine("  Grasshopper: " + (GrasshopperPath ?? "未加载") + " (" + (GrasshopperVersion ?? "未知") + ")");
++            builder.AppendLine("  启动前已加载: " + (AlreadyLoaded ? "是" : "否"));
++            builder.AppendLine("  加载顺序: " + (LoadOrder.Count == 0 ? "无" : string.Join(" -> ", LoadOrder.ToArray())));
++            builder.AppendLine("  耗时: " + DurationMs.ToString(CultureInfo.InvariantCulture) + " ms");
++
++            if (!string.IsNullOrEmpty(Message))
++                builder.AppendLine("  说明: " + Message);
++
++            for (var i = 0; i < Warnings.Count; i++)
++                builder.AppendLine("  警告: " + Warnings[i]);
++
++            if (Error != null)
++                builder.AppendLine("  异常: " + Error);
++
++            return builder.ToString();
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoader.cs b/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoader.cs
+new file mode 100644
+index 0000000..ed3ede7
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/GrasshopperLoader.cs
+@@ -0,0 +1,188 @@
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.Reflection;
++using EasyBim.RhinoInside.Core;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 从 Rhino 安装目录加载 Grasshopper.dll / GH_IO.dll，不复制到插件输出目录。
++    ///
++    /// 加载顺序（与依赖顺序一致）：GH_IO.dll -> Grasshopper.dll。
++    /// 前置条件：RhinoHost 已启动 RhinoCore（RhinoCommon 已从 Rhino 安装目录解析）。
++    /// 线程要求：必须在 Rhino UI 线程（STA）调用；本类型不出现任何 Grasshopper 类型，
++    /// 避免 JIT 在程序集就绪前提前解析。
++    /// </summary>
++    public static class GrasshopperLoader
++    {
++        const string GhIoFileName = "GH_IO.dll";
++        const string GrasshopperFileName = "Grasshopper.dll";
++
++        static readonly object Gate = new object();
++        static GrasshopperLoadInfo cached;
++        static string rhinoSystemDirectory;
++
++        public static GrasshopperLoadInfo EnsureLoaded()
++        {
++            lock (Gate)
++            {
++                if (cached != null && cached.Success)
++                    return cached;
++
++                var info = new GrasshopperLoadInfo();
++                var watch = Stopwatch.StartNew();
++
++                try
++                {
++                    info.RhinoSystemDirectory = FindRhinoSystemDirectory();
++                    if (string.IsNullOrEmpty(info.RhinoSystemDirectory))
++                    {
++                        throw new DirectoryNotFoundException(
++                            "未能定位 Rhino 安装目录。请确认已在 Windows 上通过 RhinoHost 启动 RhinoCore，" +
++                            "或设置环境变量 EASYBIM_RHINO_SYSTEM_DIR 指向 Rhino 的 System 目录（例如 C:\\Program Files\\Rhino 8\\System）。");
++                    }
++
++                    rhinoSystemDirectory = info.RhinoSystemDirectory;
++
++                    var ghIoPath = Path.Combine(info.RhinoSystemDirectory, GhIoFileName);
++                    var grasshopperPath = Path.Combine(info.RhinoSystemDirectory, GrasshopperFileName);
++
++                    if (!File.Exists(ghIoPath) || !File.Exists(grasshopperPath))
++                    {
++                        throw new FileNotFoundException(
++                            "Rhino 目录 " + info.RhinoSystemDirectory + " 下缺少 GH_IO.dll 或 Grasshopper.dll。" +
++                            "请确认 Rhino 安装完整（Grasshopper 随 Rhino 安装，位于 <Rhino>\\System）。");
++                    }
++
++                    info.AlreadyLoaded = FindLoadedAssembly("Grasshopper") != null;
++                    if (info.AlreadyLoaded)
++                        info.Warnings.Add("Grasshopper 已被当前进程加载，将复用已加载程序集。");
++
++                    // 先注册解析回调，保证 Grasshopper.dll 的 GH_IO 依赖能在同一目录命中。
++                    AppDomain.CurrentDomain.AssemblyResolve -= ResolveFromRhinoSystemDirectory;
++                    AppDomain.CurrentDomain.AssemblyResolve += ResolveFromRhinoSystemDirectory;
++
++                    var ghIo = LoadAssembly(ghIoPath, info);
++                    var grasshopper = LoadAssembly(grasshopperPath, info);
++
++                    info.GhIoPath = ghIo.Location;
++                    info.GhIoVersion = ghIo.GetName().Version.ToString();
++                    info.GrasshopperPath = grasshopper.Location;
++                    info.GrasshopperVersion = grasshopper.GetName().Version.ToString();
++                    info.Success = true;
++                    info.Message = "Grasshopper 程序集已从 Rhino 安装目录加载。";
++                }
++                catch (BadImageFormatException exception)
++                {
++                    info.Message = "Grasshopper 程序集位数不匹配：宿主进程必须是 x64。";
++                    info.Error = exception;
++                }
++                catch (Exception exception)
++                {
++                    info.Message = "Grasshopper 加载失败：" + exception.Message;
++                    info.Error = exception;
++                }
++                finally
++                {
++                    watch.Stop();
++                    info.DurationMs = watch.ElapsedMilliseconds;
++                    cached = info;
++                    EasyBimLog.Write("Grasshopper.Load", info.ToReport());
++                }
++
++                return info;
++            }
++        }
++
++        /// <summary>已加载的 Grasshopper 版本信息；未加载时返回 null。</summary>
++        public static GrasshopperLoadInfo Current
++        {
++            get { return cached; }
++        }
++
++        static Assembly LoadAssembly(string path, GrasshopperLoadInfo info)
++        {
++            var simpleName = Path.GetFileNameWithoutExtension(path);
++            var assembly = FindLoadedAssembly(simpleName);
++            if (assembly == null)
++                assembly = Assembly.LoadFrom(path);
++
++            info.LoadOrder.Add(simpleName + ".dll (" + assembly.GetName().Version + ")");
++            return assembly;
++        }
++
++        static Assembly FindLoadedAssembly(string simpleName)
++        {
++            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
++            for (var i = 0; i < assemblies.Length; i++)
++            {
++                var name = assemblies[i].GetName().Name;
++                if (string.Equals(name, simpleName, StringComparison.OrdinalIgnoreCase))
++                    return assemblies[i];
++            }
++
++            return null;
++        }
++
++        static string FindRhinoSystemDirectory()
++        {
++            try
++            {
++                var resolved = global::RhinoInside.Resolver.RhinoSystemDirectory;
++                if (IsRhinoDirectory(resolved))
++                    return resolved;
++            }
++            catch
++            {
++                // Resolver 尚未初始化时忽略。
++            }
++
++            try
++            {
++                // RhinoCore 启动后，RhinoCommon 一定来自 Rhino 安装目录。
++                var location = typeof(Rhino.RhinoApp).Assembly.Location;
++                if (!string.IsNullOrEmpty(location))
++                {
++                    var directory = Path.GetDirectoryName(location);
++                    if (IsRhinoDirectory(directory))
++                        return directory;
++                }
++            }
++            catch
++            {
++                // RhinoCommon 未解析时忽略。
++            }
++
++            var fromEnvironment = Environment.GetEnvironmentVariable("EASYBIM_RHINO_SYSTEM_DIR");
++            return IsRhinoDirectory(fromEnvironment) ? fromEnvironment : null;
++        }
++
++        static bool IsRhinoDirectory(string directory)
++        {
++            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
++                return false;
++
++            return File.Exists(Path.Combine(directory, "RhinoCommon.dll")) ||
++                   File.Exists(Path.Combine(directory, GrasshopperFileName));
++        }
++
++        static Assembly ResolveFromRhinoSystemDirectory(object sender, ResolveEventArgs args)
++        {
++            var requested = new AssemblyName(args.Name).Name;
++            if (string.IsNullOrEmpty(requested) || string.IsNullOrEmpty(rhinoSystemDirectory))
++                return null;
++
++            if (!string.Equals(requested, "GH_IO", StringComparison.OrdinalIgnoreCase) &&
++                !string.Equals(requested, "Grasshopper", StringComparison.OrdinalIgnoreCase) &&
++                !requested.StartsWith("Grasshopper.", StringComparison.OrdinalIgnoreCase) &&
++                !requested.StartsWith("GH_", StringComparison.OrdinalIgnoreCase))
++            {
++                return null;
++            }
++
++            var candidate = Path.Combine(rhinoSystemDirectory, requested + ".dll");
++            return File.Exists(candidate) ? Assembly.LoadFrom(candidate) : null;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.RhinoPlugin/EasyBim.RhinoInside.RhinoPlugin.csproj b/src/EasyBim.RhinoInside.RhinoPlugin/EasyBim.RhinoInside.RhinoPlugin.csproj
+index 9d13943..c57469c 100644
+--- a/src/EasyBim.RhinoInside.RhinoPlugin/EasyBim.RhinoInside.RhinoPlugin.csproj
++++ b/src/EasyBim.RhinoInside.RhinoPlugin/EasyBim.RhinoInside.RhinoPlugin.csproj
+@@ -11,6 +11,7 @@
+ 
+   <ItemGroup>
+     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
++    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
+   </ItemGroup>
+ 
+   <Import Project="..\..\build\RhinoApi.targets" />
+diff --git a/src/EasyBim.RhinoInside.RhinoPlugin/RunGhDefinitionRhinoCommand.cs b/src/EasyBim.RhinoInside.RhinoPlugin/RunGhDefinitionRhinoCommand.cs
+new file mode 100644
+index 0000000..3f161e6
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.RhinoPlugin/RunGhDefinitionRhinoCommand.cs
+@@ -0,0 +1,43 @@
++using EasyBim.RhinoInside.Grasshopper;
++using Rhino;
++using Rhino.Commands;
++using Rhino.Input;
++
++namespace EasyBim.RhinoInside.RhinoPlugin
++{
++    /// <summary>
++    /// 独立 Rhino 侧的 GH Player 命令：输入 .ghx 路径 → headless 求解 → Bake。
++    /// 用于排除 EasyBIM 宿主因素，单独验证 GH 加载与求解。
++    /// </summary>
++    public sealed class RunGhDefinitionRhinoCommand : Command
++    {
++        public override string EnglishName
++        {
++            get { return "EasyBimRunGhDefinition"; }
++        }
++
++        protected override Result RunCommand(RhinoDoc doc, RunMode mode)
++        {
++            var path = string.Empty;
++            var result = RhinoGet.GetString("Grasshopper 定义路径 (.ghx)", false, ref path);
++            if (result != Result.Success)
++                return result;
++
++            path = (path ?? string.Empty).Trim().Trim('"');
++            if (string.IsNullOrEmpty(path))
++            {
++                RhinoApp.WriteLine("未提供 .ghx 路径。");
++                return Result.Cancel;
++            }
++
++            var run = GhPlayer.Run(new GhRunRequest
++            {
++                GhxPath = path,
++                Bake = true
++            });
++
++            RhinoApp.WriteLine(run.ToReport());
++            return run.Success ? Result.Success : Result.Failure;
++        }
++    }
++}
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj b/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
+new file mode 100644
+index 0000000..a318f58
+--- /dev/null
++++ b/tools/EasyBim.RhinoInside.GhHarness/EasyBim.RhinoInside.GhHarness.csproj
+@@ -0,0 +1,18 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <TargetFramework>net48</TargetFramework>
++    <AssemblyName>EasyBim.RhinoInside.GhHarness</AssemblyName>
++    <RootNamespace>EasyBim.RhinoInside.GhHarness</RootNamespace>
++    <OutputType>Exe</OutputType>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
++    <ProjectReference Include="..\..\src\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
++    <Reference Include="System.Windows.Forms" />
++  </ItemGroup>
++
++  <Import Project="..\..\build\RhinoApi.targets" />
++
++</Project>
+diff --git a/tools/EasyBim.RhinoInside.GhHarness/Program.cs b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+new file mode 100644
+index 0000000..15fa092
+--- /dev/null
++++ b/tools/EasyBim.RhinoInside.GhHarness/Program.cs
+@@ -0,0 +1,262 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Text;
++using System.Windows.Forms;
++using EasyBim.RhinoInside.Core;
++using EasyBim.RhinoInside.Grasshopper;
++using Rhino;
++
++namespace EasyBim.RhinoInside.GhHarness
++{
++    /// <summary>
++    /// 无宿主（不启动 EasyBIM）的 net48 控制台 harness：
++    /// 启动 RhinoCore → 加载 Rhino 自带 Grasshopper → headless 求解 .ghx → 校验输出 → 可选 Bake。
++    /// 必须在 Windows + 已安装 Rhino 的机器上运行；Linux 只保证编译。
++    /// </summary>
++    internal static class Program
++    {
++        const int DefaultIterations = 20;
++
++        [STAThread]
++        static int Main(string[] args)
++        {
++            try
++            {
++                Console.OutputEncoding = Encoding.UTF8;
++            }
++            catch
++            {
++                // 某些终端不支持切换编码，忽略。
++            }
++
++            try
++            {
++                return Run(args);
++            }
++            catch (Exception exception)
++            {
++                Console.Error.WriteLine("harness 未处理异常：" + exception);
++                return 3;
++            }
++        }
++
++        static int Run(string[] args)
++        {
++            var iterations = DefaultIterations;
++            var bake = false;
++            var loadExternalLibraries = true;
++            var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
++            string samplePath = null;
++            string ghxPath = null;
++
++            for (var i = 0; i < args.Length; i++)
++            {
++                var argument = args[i];
++                if (string.Equals(argument, "--iterations", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
++                {
++                    int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out iterations);
++                }
++                else if (string.Equals(argument, "--bake", StringComparison.OrdinalIgnoreCase))
++                {
++                    bake = true;
++                }
++                else if (string.Equals(argument, "--no-external-libraries", StringComparison.OrdinalIgnoreCase))
++                {
++                    loadExternalLibraries = false;
++                }
++                else if (string.Equals(argument, "--input", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
++                {
++                    var assignment = args[++i];
++                    var separator = assignment.IndexOf('=');
++                    if (separator <= 0)
++                    {
++                        Console.Error.WriteLine("--input 需要 Name=Value 形式，例如 --input Size=30");
++                        return 2;
++                    }
++
++                    inputs[assignment.Substring(0, separator)] = assignment.Substring(separator + 1);
++                }
++                else if (string.Equals(argument, "--make-sample", StringComparison.OrdinalIgnoreCase))
++                {
++                    samplePath = i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)
++                        ? args[++i]
++                        : Path.Combine("samples", "gh", "minimal-box.ghx");
++                }
++                else if (!argument.StartsWith("--", StringComparison.Ordinal))
++                {
++                    ghxPath = argument;
++                }
++            }
++
++            if (iterations <= 0)
++                iterations = DefaultIterations;
++
++            Console.WriteLine("== EasyBIM GH Player Harness (net48, 无 EasyBIM 宿主) ==");
++
++            var start = RhinoHost.Start(IntPtr.Zero);
++            if (!start.Success)
++            {
++                Console.Error.WriteLine("RhinoCore 启动失败：" + start.Message);
++                if (start.Error != null)
++                    Console.Error.WriteLine(start.Error);
++                return 2;
++            }
++
++            try
++            {
++                Console.WriteLine("Rhino: " + RhinoApp.Version);
++                Console.WriteLine("日志目录: " + EasyBimLog.DirectoryPath);
++
++                if (samplePath != null)
++                {
++                    samplePath = Path.GetFullPath(samplePath);
++                    Console.WriteLine("生成示例定义: " + samplePath);
++                    GhPlayer.WriteSampleGhx(samplePath);
++                    Console.WriteLine("示例已生成，可用 harness 自检：");
++                    Console.WriteLine("  EasyBim.RhinoInside.GhHarness.exe \"" + samplePath + "\"");
++                    return 0;
++                }
++
++                if (string.IsNullOrEmpty(ghxPath))
++                    ghxPath = Path.Combine("samples", "gh", "minimal-box.ghx");
++
++                ghxPath = Path.GetFullPath(ghxPath);
++                Console.WriteLine("定义文件: " + ghxPath);
++
++                if (!File.Exists(ghxPath))
++                {
++                    Console.Error.WriteLine("找不到 .ghx：" + ghxPath);
++                    Console.Error.WriteLine("先在同目录生成示例：EasyBim.RhinoInside.GhHarness.exe --make-sample \"" + ghxPath + "\"");
++                    return 2;
++                }
++
++                if (bake)
++                {
++                    try
++                    {
++                        var document = RhinoDoc.CreateHeadless(null);
++                        Console.WriteLine(document == null
++                            ? "Bake: 未创建无头文档，将跳过 Bake。"
++                            : "Bake: 已创建无头 Rhino 文档。");
++                    }
++                    catch (Exception exception)
++                    {
++                        Console.WriteLine("Bake: 创建无头文档失败（继续只验证求解）：" + exception.Message);
++                    }
++                }
++
++                Console.WriteLine("迭代次数: " + iterations.ToString(CultureInfo.InvariantCulture));
++                if (inputs.Count > 0)
++                    Console.WriteLine("输入参数: " + string.Join(", ", DescribeInputs(inputs).ToArray()));
++                Console.WriteLine();
++
++                var expectedGeometry = -1;
++                var passed = 0;
++                var failed = 0;
++                var durations = new List<long>();
++
++                for (var index = 1; index <= iterations; index++)
++                {
++                    var request = new GhRunRequest
++                    {
++                        GhxPath = ghxPath,
++                        Bake = bake,
++                        LoadExternalLibraries = loadExternalLibraries
++                    };
++
++                    foreach (var input in inputs)
++                        request.Inputs[input.Key] = input.Value;
++
++                    var run = GhPlayer.Run(request);
++
++                    if (!run.Success)
++                    {
++                        failed++;
++                        Console.WriteLine("[" + index + "/" + iterations + "] 失败：" + run.Message);
++                        Console.WriteLine(run.ToReport());
++                    }
++                    else if (expectedGeometry < 0)
++                    {
++                        expectedGeometry = run.GeometryCount;
++                        passed++;
++                        durations.Add(run.SolutionMs);
++                        Console.WriteLine("[" + index + "/" + iterations + "] 通过：几何 " + run.GeometryCount +
++                                          "，" + Summarize(run) + "，求解 " + run.SolutionMs + " ms");
++                    }
++                    else if (run.GeometryCount != expectedGeometry)
++                    {
++                        failed++;
++                        Console.WriteLine("[" + index + "/" + iterations + "] 失败：输出不稳定，期望几何 " +
++                                          expectedGeometry + "，实际 " + run.GeometryCount);
++                        Console.WriteLine(run.ToReport());
++                    }
++                    else
++                    {
++                        passed++;
++                        durations.Add(run.SolutionMs);
++                        Console.WriteLine("[" + index + "/" + iterations + "] 通过：几何 " + run.GeometryCount +
++                                          "，" + Summarize(run) + "，求解 " + run.SolutionMs + " ms");
++                    }
++
++                    // Rhino.Inside 在 STA 线程上运行，定期泵消息，避免挂起的窗口消息影响后续迭代。
++                    Application.DoEvents();
++                }
++
++                Console.WriteLine();
++                Console.WriteLine("== 结果: " + passed + "/" + iterations + " 通过，失败 " + failed + " ==");
++
++                if (durations.Count > 0)
++                {
++                    long min = long.MaxValue;
++                    long max = long.MinValue;
++                    long sum = 0;
++                    for (var i = 0; i < durations.Count; i++)
++                    {
++                        min = Math.Min(min, durations[i]);
++                        max = Math.Max(max, durations[i]);
++                        sum += durations[i];
++                    }
++
++                    Console.WriteLine("求解耗时: 最小 " + min + " ms / 平均 " +
++                                      (sum / durations.Count).ToString(CultureInfo.InvariantCulture) +
++                                      " ms / 最大 " + max + " ms");
++                }
++
++                if (failed > 0)
++                {
++                    Console.WriteLine("日志目录: " + EasyBimLog.DirectoryPath);
++                    return 1;
++                }
++
++                return 0;
++            }
++            finally
++            {
++                RhinoHost.Stop();
++            }
++        }
++
++        static string Summarize(GhRunResult result)
++        {
++            var parts = new List<string>();
++            for (var i = 0; i < result.Outputs.Count; i++)
++            {
++                var output = result.Outputs[i];
++                parts.Add(output.NickName + "=" + output.GeometryCount);
++            }
++
++            return parts.Count == 0 ? "无输出参数" : string.Join(", ", parts.ToArray());
++        }
++
++        static List<string> DescribeInputs(Dictionary<string, object> inputs)
++        {
++            var parts = new List<string>();
++            foreach (var input in inputs)
++                parts.Add(input.Key + "=" + Convert.ToString(input.Value, CultureInfo.InvariantCulture));
++
++            return parts;
++        }
++    }
++}
+-- 
+2.47.3
+

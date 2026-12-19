@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.Contracts</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.Contracts</RootNamespace>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <!--
+    Contracts 只允许放不可变 DTO、ID、错误码与网关接口。
+    禁止引用 EBAPI / GuiDB / RhinoCommon / Grasshopper，保证 GH 组件与宿主实现解耦。
+  -->
+
+</Project>
