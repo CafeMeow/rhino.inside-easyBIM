@@ -495,4 +495,5 @@ Linux 上用同一份 `ContextSmoke.cs` + Contracts/Interop 源码的 net8 驱�
 - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
 - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；
 - GH Player 阶段：`docs/GH-Player-验证.md`；
+- GH 工作流入口：`docs/GH-Workflow.md`；
 - `easybim2rhino` 无 LICENSE，本批次未复制其代码。

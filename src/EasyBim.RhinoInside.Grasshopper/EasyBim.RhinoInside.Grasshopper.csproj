@@ -11,6 +11,11 @@
     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
   <Import Project="..\..\build\RhinoApi.targets" />
   <Import Project="..\..\build\GrasshopperSdk.targets" />
 

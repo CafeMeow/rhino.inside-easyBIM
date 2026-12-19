@@ -2,7 +2,7 @@
 
 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
 
-当前阶段：**GH EasyBIM 组件（三批共 20 个）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
+当前阶段：**GH EasyBIM 组件（三批共 20 个）与「GH 工作流」入口代码完成，四腿 Linux 编译通过，Windows 运行时未验证**。
 
 已完成：
 
@@ -11,6 +11,7 @@
 - **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
 - **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚。
 - **GH EasyBIM 组件（第三批 RIR 上下文）**：6 个上下文组件（Views / Levels / Grids / Categories / Types / Selection Set），补齐 RIR 风格的视图、标高、轴网、类别、类型与选择集入口。
+- **GH 工作流**：Ribbon「GH 工作流」→ 工作流列表 → 填写 metadata 输入 → headless 运行 → 结果日志，可选 Bake；工作流目录与 `workflow.json` 格式见文档。
 
 ## M0 目标
 
@@ -55,6 +56,7 @@ docs/
   M0-手动验证.md                     M0 的 Windows 手动验证步骤、判定标准、排障
   GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
   GH-EasyBIM-Components.md           EasyBIM GH 组件清单、典型连线、Windows 验证与 [待确认] 项
+  GH-Workflow.md                     GH 工作流目录、workflow.json、运行入口、Stub/真实网关与排错
 ```
 
 ## 构建
@@ -110,6 +112,14 @@ GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关
 - 上下文连线：`EasyBIM Document → Views / Levels / Grids / Categories`，`Categories → Types`，`Query Elements / Selection → Selection Set`；
 - 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke` / `--context-smoke`；
 - 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
+
+GH 工作流：见 [GH 工作流](docs/GH-Workflow.md)。关键入口：
+
+- Ribbon → `Rhino.Inside` →「GH 工作流」；
+- 工作流目录：`%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows`，可用 `EASYBIM_WORKFLOW_DIR` 覆盖；
+- 每个工作流 = `.ghx` + 可选 `workflow.json`（name/description/author/inputs/outputs）；
+- 示例：`samples/gh/workflows/wall-area-parameter/`，Windows 上运行 `build-workflow.ps1` 生成 `.ghx`；
+- 运行结果复用 `GhPlayer` 报告；Bake 可选；失败给可操作原因，不崩溃。
 
 GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
 

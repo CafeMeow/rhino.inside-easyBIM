@@ -18,6 +18,7 @@ namespace EasyBim.RhinoInside.Addin
         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
         const string GhCommandName = "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand";
+        const string WorkflowCommandName = "EasyBim.RhinoInside.Commands.GhWorkflowCommand";
         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
 
         public Result OnStartup(ExternalCommandData commandData)
@@ -44,6 +45,13 @@ namespace EasyBim.RhinoInside.Addin
                     IconUri,
                     TextAlignType.Bottom,
                     "选择 .ghx，在插件进程内 headless 运行 Grasshopper 并 Bake 输出几何");
+                ribbon.AddButton(
+                    group,
+                    "GH 工作流",
+                    WorkflowCommandName,
+                    IconUri,
+                    TextAlignType.Bottom,
+                    "从工作流列表选择一个带 EasyBIM 电池的 .ghx，填写输入并运行，可选 Bake");
                 ribbon.AddGroup(tab.Header.ToString(), group, true);
 
                 EasyBimLog.Write("Addin", "OnStartup 完成：已注册 Ribbon 选项卡。");
