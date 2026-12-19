@@ -28,3 +28,6 @@ Thumbs.db
 
 # Local runtime logs
 logs/
+
+# API 反射导出结果（本机生成，回传 JSON 即可）
+artifacts/
