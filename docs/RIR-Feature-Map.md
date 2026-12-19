@@ -26,7 +26,7 @@
 | 11 | 视图 / 标高 / 轴网 / 类别 / 类型 | RIR 的 Views / Levels / Grids / Categories / Types | 部分完成 | `EasyBimViews/Levels/Grids/Categories/TypesComponent` | 标高、轴网在 EasyBIM 侧无独立条目（`[待确认]`），当前为归并/模拟 |
 | 12 | 反射工具（API dump） | RIR 的 API 探测脚本 | 已完成（工具）/待真机导出 | `tools/EasyBim.ReflectionDump/`、`scripts/dump-api.ps1`、`docs/Windows-API-Dump.md` | 工具编译与四腿通过；真实 EBAPI/GuiDB 导出需在装有 EasyBIM 的 Windows 上执行 |
 | 13 | CI（构建与产物校验） | RIR 的 GitHub Actions | 已完成（静态） | `.github/workflows/ci.yml`、`.github/workflows/release.yml` | 本环境无法运行 Windows runner，流水线只做静态校验；首次真实运行结果待推送后确认 |
-| 14 | GH 编辑器嵌入 | RIR 内嵌 GH 编辑器 | 未开始 | — | 当前只有 headless 运行，无 Canvas / 编辑器宿主 |
+| 14 | GH 编辑器嵌入 | RIR 内嵌 GH 编辑器 | 部分完成 | `src/EasyBim.RhinoInside.GhEditor/`、`docs/GH-Editor-Spike.md` | 代码与四腿编译完成；`WindowsFormsHost` 嵌入 / 独立窗口回退的真机结果待确认 |
 | 15 | 双向同步 | RIR 的 Rhino↔Revit 双向同步 | 未开始 | — | 只有单次读/写命令与 GH 求解，无持续同步、无变更监听 |
 | 16 | 材质 / 房间 / 图纸 / 族 | RIR 的 Material / Room / Sheet / Family | 未开始 | — | `IEasyBimGateway` 未定义这些能力 |
 | 17 | MCP | 模型上下文协议接入 | 未开始 | — | 无 MCP server / 工具暴露 |
@@ -41,6 +41,7 @@ src/EasyBim.RhinoInside.Interop/           StubEasyBimGateway（内存）+ Ebapi
 src/EasyBim.RhinoInside.Grasshopper/       GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
 src/EasyBim.RhinoInside.Grasshopper.EasyBim/  28 个 GH 电池（.gha）
 src/EasyBim.RhinoInside.Viewport/          RhinoView.Handle + HwndHost 视口面板
+src/EasyBim.RhinoInside.GhEditor/          GH 编辑器宿主（WindowsFormsHost + GH_DocumentEditor，spike）
 src/EasyBim.RhinoInside.Commands/          EasyBIM IExternalCommand（M0 / GH 定义 / GH 工作流 / 视口）
 src/EasyBim.RhinoInside.Addin/             Ribbon + 命令程序集加载
 src/EasyBim.RhinoInside.RhinoPlugin/       独立 .rhp（Rhino 直接加载的验证命令）

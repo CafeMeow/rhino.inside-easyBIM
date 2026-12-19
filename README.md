@@ -13,6 +13,7 @@
 | GH 电池：28 个 EasyBIM 组件 | 组件与 Stub 网关完成，真实网关未接 | `.gha` 放入 GH `Libraries`，分类 `EasyBIM` |
 | GH 工作流：目录 + 版本 + 输入 + 运行 + 报告 | 代码完成，4 个模板；Windows 真机待验证 | Ribbon →「GH 工作流」 |
 | 可停靠视口面板 | spike 完成（`RhinoView.Handle` + `HwndHost`），真机交互待验证 | Ribbon →「视口」→「Rhino 视口面板」 |
+| GH 编辑器嵌入 | spike 完成（`WindowsFormsHost` + `GH_DocumentEditor`，含独立窗口回退），四腿编译通过，真机嵌入待验证 | Ribbon →「GH 编辑器」 |
 | EasyBIM API 反射导出 | 工具完成，四腿编译通过；真实导出需真机执行 | `scripts/dump-api.ps1`、`bin\<cfg>\tools\EasyBim.ReflectionDump.exe` |
 | CI：四腿构建 + 产物校验 + stub smoke | 已配置（仅静态校验） | `.github/workflows/ci.yml` |
 | Release：Release R8 打包 `.rhp` + `.gha` + 依赖 | 已配置 | `.github/workflows/release.yml` |
@@ -34,6 +35,7 @@ src/
   EasyBim.RhinoInside.Grasshopper/           GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
   EasyBim.RhinoInside.Grasshopper.EasyBim/   28 个 EasyBIM GH 组件（.gha）
   EasyBim.RhinoInside.Viewport/              Rhino 视口面板（HwndHost + SetParent）
+  EasyBim.RhinoInside.GhEditor/              GH 编辑器宿主（WindowsFormsHost + GH_DocumentEditor，spike）
   EasyBim.RhinoInside.Commands/              EasyBIM IExternalCommand 命令
   EasyBim.RhinoInside.Addin/                 EasyBIM IExternalApplication 入口 + Ribbon
   EasyBim.RhinoInside.RhinoPlugin/           独立 .rhp 插件与验证命令
@@ -150,7 +152,7 @@ GH 电池：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。典型连�
 3. **Windows only**：Rhino 7/8 + EasyBIM + WPF + net48；Linux 仅编译与静态校验。
 4. **运行时未全面回归**：GH Player、GH 工作流、视口面板、合并后新增的 Ribbon 按钮均未在真机跑过完整清单。
 5. **GH 命令线程编组待确认**：「运行 GH 定义」「GH 工作流」两个命令沿用了合并前的写法，直接在 `Execute` 里创建 WPF 窗口/调用 GhPlayer；按 M0 真机结论 EasyBIM 在 MTA 线程调用命令，真机若报 STA/线程错误，需要像 M0 命令一样先经 `RhinoStaInvoker` 编组。
-6. **未开始**：GH 编辑器嵌入、双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
+6. **未开始**：双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
 
 ## 许可与参考
 
