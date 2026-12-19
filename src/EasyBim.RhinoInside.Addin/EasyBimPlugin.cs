@@ -16,11 +16,10 @@ namespace EasyBim.RhinoInside.Addin
     {
         const string TabName = "Rhino.Inside";
         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
-        const string GhEditorAssemblyFileName = "EasyBim.RhinoInside.GhEditor.dll";
         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
         const string GhCommandName = "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand";
         const string WorkflowCommandName = "EasyBim.RhinoInside.Commands.GhWorkflowCommand";
-        const string GhEditorCommandName = "EasyBim.RhinoInside.GhEditor.GhEditorCommand";
+        const string GhEditorCommandName = "EasyBim.RhinoInside.Commands.GhEditorCommand";
         const string ViewportCommandName = "EasyBim.RhinoInside.Commands.ShowRhinoViewportCommand";
         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
 
@@ -119,23 +118,21 @@ namespace EasyBim.RhinoInside.Addin
 
         static void LoadCommandAssembly(ExternalCommandData commandData)
         {
-            var directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-            var fallbackDirectory = directory;
+            var path = Path.Combine(
+                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty,
+                CommandAssemblyFileName);
 
-            if (commandData != null && commandData.AppInfo != null)
-                fallbackDirectory = Path.Combine(commandData.AppInfo.SoftPath, "Plugins", "RhinoInsideEasyBIM");
+            if (!File.Exists(path) && commandData != null && commandData.AppInfo != null)
+            {
+                path = Path.Combine(
+                    commandData.AppInfo.SoftPath,
+                    "Plugins",
+                    "RhinoInsideEasyBIM",
+                    CommandAssemblyFileName);
+            }
 
-            LoadCommandAssemblyFile(Path.Combine(directory, CommandAssemblyFileName), fallbackDirectory);
-
-            // GH 编辑器 spike：独立程序集，单独注册命令（缺失时只记录日志，不影响其他功能）。
-            LoadCommandAssemblyFile(Path.Combine(directory, GhEditorAssemblyFileName), fallbackDirectory);
-        }
-
-        static void LoadCommandAssemblyFile(string path, string fallbackDirectory)
-        {
-            if (!File.Exists(path))
-                path = Path.Combine(fallbackDirectory, Path.GetFileName(path));
-
+            // 所有 EasyBIM 命令（含 GH 编辑器）都注册在 EasyBim.RhinoInside.Commands.dll：
+            // EasyBIM 只索引这一个命令程序集，独立程序集里的 CommandType 不会被收集。
             var loaded = APIAssemblyManager.LoadCommandAssembly(path);
             EasyBimLog.Write(
                 "Addin",

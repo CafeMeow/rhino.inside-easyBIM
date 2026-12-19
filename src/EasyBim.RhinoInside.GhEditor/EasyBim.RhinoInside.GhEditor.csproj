@@ -11,26 +11,11 @@
     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
     <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
 
-    <!-- 命令入口需要 EasyBIM 的 IExternalCommand；无 EasyBIM 环境时使用编译占位程序集。 -->
-    <ProjectReference Include="..\..\build\EasyBim.Api.Stub\EasyBim.Api.Stub.csproj"
-                      Condition="'$(EasyBimApiMode)' == 'Stub'">
-      <Private>false</Private>
-    </ProjectReference>
-
-    <Reference Include="EBAPI" Condition="'$(EasyBimApiMode)' == 'Reference'">
-      <HintPath>$(EasyBimHome)\EBAPI.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <!-- 真实 EBAPI 的 IExternalCommand 返回 GuiDB.Result，CommandType 也在 GuiDB 命名空间。 -->
-    <Reference Include="GuiDB" Condition="'$(EasyBimApiMode)' == 'Reference'">
-      <HintPath>$(EasyBimHome)\GuiDB.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="Fluent" Condition="'$(EasyBimApiMode)' == 'Reference'">
-      <HintPath>$(EasyBimHome)\Fluent.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-
+    <!--
+      本工程只放 GH 编辑器的窗口 / 会话 / 状态，不放 EasyBIM 命令：
+      EasyBIM 只注册 EasyBim.RhinoInside.Commands.dll 里的命令，命令入口见 Commands 工程的 GhEditorCommand.cs。
+      因此这里不引用 EBAPI / GuiDB / Fluent，也不需要 stub 程序集。
+    -->
     <Reference Include="PresentationFramework" />
     <Reference Include="PresentationCore" />
     <Reference Include="WindowsBase" />

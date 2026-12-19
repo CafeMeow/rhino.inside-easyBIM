@@ -2,13 +2,18 @@ using System;
 using System.Threading;
 using EBAPI.Core;
 using EasyBim.RhinoInside.Core;
+using EasyBim.RhinoInside.GhEditor;
 using GuiDB;
 
-namespace EasyBim.RhinoInside.GhEditor
+namespace EasyBim.RhinoInside.Commands
 {
     /// <summary>
     /// EasyBIM 命令入口：打开「GH 编辑器」窗口。
-    /// 命令字符串为 "EasyBim.RhinoInside.GhEditor.GhEditorCommand"。
+    /// 命令字符串为 "EasyBim.RhinoInside.Commands.GhEditorCommand"。
+    ///
+    /// 命令放在 Commands 程序集：EasyBIM 只通过 PluginsConfig 注册首个命令程序集
+    /// （EasyBim.RhinoInside.Commands.dll），独立程序集里的命令不会被索引。
+    /// GhEditor 项目只保留窗口 / 会话 / 状态，不参与命令注册。
     ///
     /// 线程：EasyBIM 在 MTA 线程调用 Execute，而 RhinoCore / Grasshopper / WPF 输入都要求 STA，
     /// 因此整体编组到进程内唯一的 Rhino UI 线程执行；窗口在该线程上非模态显示。

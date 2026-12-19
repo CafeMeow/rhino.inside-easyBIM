@@ -11,6 +11,7 @@
     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
     <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
     <ProjectReference Include="..\EasyBim.RhinoInside.Viewport\EasyBim.RhinoInside.Viewport.csproj" />
+    <ProjectReference Include="..\EasyBim.RhinoInside.GhEditor\EasyBim.RhinoInside.GhEditor.csproj" />
 
     <!-- 无 EasyBIM 环境时使用编译占位程序集；Stub 输出在 obj 下，且不复制到插件目录。 -->
     <ProjectReference Include="..\..\build\EasyBim.Api.Stub\EasyBim.Api.Stub.csproj"
