@@ -20,6 +20,42 @@ namespace EasyBim.RhinoInside.Grasshopper
         public const string WorkflowFolderName = "wall-area-parameter";
         public const string WorkflowFileName = "wall-area-parameter.ghx";
 
+        public const string SelectionBatchFolderName = "selection-batch-parameter";
+        public const string SelectionBatchFileName = "selection-batch-parameter.ghx";
+        public const string LayerQuantityFolderName = "layer-quantity";
+        public const string LayerQuantityFileName = "layer-quantity.ghx";
+        public const string MissingParameterFolderName = "missing-parameter-check";
+        public const string MissingParameterFileName = "missing-parameter-check.ghx";
+
+        /// <summary>内置模板名，可用于 EasyBimBuildGhWorkflowTemplate 命令。</summary>
+        public static readonly string[] Templates =
+        {
+            WorkflowFolderName,
+            SelectionBatchFolderName,
+            LayerQuantityFolderName,
+            MissingParameterFolderName
+        };
+
+        /// <summary>按模板名生成 .ghx。</summary>
+        public static string BuildTemplate(string template, string ghxPath)
+        {
+            var name = (template ?? string.Empty).Trim();
+            if (string.Equals(name, WorkflowFolderName, StringComparison.OrdinalIgnoreCase))
+                return BuildWallAreaWorkflow(ghxPath);
+
+            if (string.Equals(name, SelectionBatchFolderName, StringComparison.OrdinalIgnoreCase))
+                return BuildSelectionBatchParameterWorkflow(ghxPath);
+
+            if (string.Equals(name, LayerQuantityFolderName, StringComparison.OrdinalIgnoreCase))
+                return BuildLayerQuantityWorkflow(ghxPath);
+
+            if (string.Equals(name, MissingParameterFolderName, StringComparison.OrdinalIgnoreCase))
+                return BuildMissingParameterCheckWorkflow(ghxPath);
+
+            throw new ArgumentException(
+                "未知工作流模板：" + template + "。可用模板：" + string.Join(" / ", Templates) + "。");
+        }
+
         const string DocumentGuid = "f6385fd5-aed6-4bc3-a2b7-10fc86ca751d";
         const string QueryGuid = "1333d676-e2ea-4927-8a3d-0f1b49b0b052";
         const string GeometryGuid = "65b4b494-c391-4229-bc1f-bdc574004553";
@@ -85,6 +121,169 @@ namespace EasyBim.RhinoInside.Grasshopper
                    "GH 初始化步骤：" + string.Join(" / ", initResult.Steps.ToArray());
         }
 
+        /// <summary>
+        /// selection-batch-parameter：Selection → Batch Set Parameter（Key/Value 输入）→ Panel。
+        /// </summary>
+        public static string BuildSelectionBatchParameterWorkflow(string ghxPath)
+        {
+            string initSteps;
+            var document = CreateDocument(out initSteps);
+
+            var documentComponent = CreateEasyBimComponent(document, "EasyBIM Document", DocumentGuid, 40, 80);
+            var selection = CreateEasyBimComponent(document, "EasyBIM Selection", string.Empty, 320, 80);
+            var batch = CreateEasyBimComponent(document, "EasyBIM Batch Set Parameter", string.Empty, 640, 80);
+
+            var key = CreateStringInput(document, "Key", "GH_Area", "要写入的参数键", 40, 260);
+            var value = CreateStringInput(document, "Value", "0", "统一写入的值", 40, 340);
+
+            Connect(documentComponent, "Document", selection, "Document");
+            Connect(documentComponent, "Document", batch, "Document");
+            Connect(selection, "Elements", batch, "Elements");
+            Connect(key, batch, "Keys");
+            Connect(value, batch, "Values");
+
+            AddPanel(document, "SuccessCount", 980, 80, Output(batch, "SuccessCount"));
+
+            SaveWorkflow(document, ghxPath);
+
+            return "已生成工作流：" + ghxPath + Environment.NewLine +
+                   "组件 " + document.Objects.Count + " 个；模板 selection-batch-parameter。" + Environment.NewLine +
+                   "GH 初始化步骤：" + initSteps;
+        }
+
+        /// <summary>
+        /// layer-quantity：Layers → Query Elements(Layer) → Element Quantity → Mass Addition → Panel；
+        /// 另带一条可选 Export 支路（Format → Export）。
+        /// </summary>
+        public static string BuildLayerQuantityWorkflow(string ghxPath)
+        {
+            string initSteps;
+            var document = CreateDocument(out initSteps);
+
+            var documentComponent = CreateEasyBimComponent(document, "EasyBIM Document", DocumentGuid, 40, 60);
+            var layers = CreateEasyBimComponent(document, "EasyBIM Layers", string.Empty, 280, 60);
+            var query = CreateEasyBimComponent(document, "EasyBIM Query Elements", QueryGuid, 520, 60);
+            var quantity = CreateEasyBimComponent(document, "EasyBIM Element Quantity", string.Empty, 800, 60);
+            var massAddition = CreateStandardComponent(document, "Mass Addition", 1100, 60);
+
+            var units = CreateStringInput(document, "Units", "m", "面积/体积/长度输出单位：mm 或 m", 520, 260);
+
+            Connect(documentComponent, "Document", layers, "Document");
+            Connect(documentComponent, "Document", query, "Document");
+            Connect(documentComponent, "Document", quantity, "Document");
+
+            Connect(layers, "LayerNames", query, "Layer");
+            Connect(query, "Elements", quantity, "Element");
+            Connect(units, quantity, "Units");
+            Connect(quantity, "Area", massAddition, "Values");
+
+            AddPanel(document, "TotalArea", 1360, 60, Output(massAddition, "Result"));
+
+            // 可选导出支路：Rows 来自逐构件面积，Headers 为固定表头，Path 由文本参数给出。
+            var format = CreateStandardComponent(document, "Format", 1100, 260);
+            SetPersistentString(Input(format, "Format"), "{0:F2}");
+            Connect(quantity, "Area", format, "Values");
+
+            var header = CreateStringInput(document, "AreaHeader", "Area", "导出表头", 800, 320);
+            var exportPath = CreateStringInput(
+                document,
+                "ExportPath",
+                Path.Combine(Path.GetTempPath(), LayerQuantityFileName.Replace(".ghx", ".csv")),
+                "可选：导出 CSV 路径；清空或断开则不导出",
+                800, 400);
+
+            var export = CreateEasyBimComponent(document, "EasyBIM Export", string.Empty, 1360, 300);
+            Connect(exportPath, export, "Path");
+            Connect(header, export, "Headers");
+            Connect(format, "Result", export, "Rows");
+
+            SaveWorkflow(document, ghxPath);
+
+            return "已生成工作流：" + ghxPath + Environment.NewLine +
+                   "组件 " + document.Objects.Count + " 个；模板 layer-quantity。" + Environment.NewLine +
+                   "GH 初始化步骤：" + initSteps;
+        }
+
+        /// <summary>
+        /// missing-parameter-check：Query Elements → Filter Elements(not-exists) → 列出缺参 → Batch Set Parameter 补默认值 → Panel。
+        /// </summary>
+        public static string BuildMissingParameterCheckWorkflow(string ghxPath)
+        {
+            string initSteps;
+            var document = CreateDocument(out initSteps);
+
+            var documentComponent = CreateEasyBimComponent(document, "EasyBIM Document", DocumentGuid, 40, 60);
+            var query = CreateEasyBimComponent(document, "EasyBIM Query Elements", QueryGuid, 300, 60);
+            var filter = CreateEasyBimComponent(document, "EasyBIM Filter Elements", string.Empty, 600, 60);
+            var elementParameters = CreateEasyBimComponent(document, "EasyBIM Element Parameters", string.Empty, 900, 60);
+            var batch = CreateEasyBimComponent(document, "EasyBIM Batch Set Parameter", string.Empty, 900, 300);
+
+            var category = CreateStringInput(document, "Category", "墙", "查询类别", 300, 240);
+            var parameterKey = CreateStringInput(document, "ParameterKey", "GH_Area", "要检查/补齐的参数键", 600, 240);
+            var defaultValue = CreateStringInput(document, "DefaultValue", "0", "缺失时补写的默认值", 900, 240);
+
+            Connect(documentComponent, "Document", query, "Document");
+            Connect(documentComponent, "Document", filter, "Document");
+            Connect(documentComponent, "Document", elementParameters, "Document");
+            Connect(documentComponent, "Document", batch, "Document");
+
+            Connect(category, query, "Category");
+            Connect(query, "Elements", filter, "Elements");
+            Connect(parameterKey, filter, "ParameterKey");
+            Connect(filter, "Elements", elementParameters, "Element");
+            Connect(filter, "Elements", batch, "Elements");
+            Connect(parameterKey, batch, "Keys");
+            Connect(defaultValue, batch, "Values");
+
+            SetPersistentString(Input(filter, "Operator"), "not-exists");
+
+            AddPanel(document, "MissingCount", 1220, 60, Output(filter, "Count"));
+            AddPanel(document, "ExistingKeys", 1220, 140, Output(elementParameters, "Keys"));
+            AddPanel(document, "FilledCount", 1220, 300, Output(batch, "SuccessCount"));
+
+            SaveWorkflow(document, ghxPath);
+
+            return "已生成工作流：" + ghxPath + Environment.NewLine +
+                   "组件 " + document.Objects.Count + " 个；模板 missing-parameter-check。" + Environment.NewLine +
+                   "GH 初始化步骤：" + initSteps;
+        }
+
+        static GH_Document CreateDocument(out string initSteps)
+        {
+            var initResult = new GhRunResult();
+            GhEngine.EnsureInitialized(new GhRunRequest { LoadExternalLibraries = true }, initResult);
+            initSteps = string.Join(" / ", initResult.Steps.ToArray());
+
+            return new GH_Document { Enabled = false };
+        }
+
+        static void SaveWorkflow(GH_Document document, string ghxPath)
+        {
+            if (string.IsNullOrEmpty(ghxPath))
+                throw new ArgumentException("必须提供输出 .ghx 路径。", "ghxPath");
+
+            var directory = Path.GetDirectoryName(ghxPath);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            var io = new GH_DocumentIO(document);
+            if (!io.SaveQuiet(ghxPath))
+                throw new InvalidOperationException("保存工作流 .ghx 失败：" + ghxPath);
+        }
+
+        static GH_Panel AddPanel(GH_Document document, string nickname, float x, float y, IGH_Param source)
+        {
+            var panel = new GH_Panel { NickName = nickname };
+            panel.CreateAttributes();
+            panel.Attributes.Pivot = new PointF(x, y);
+            document.AddObject(panel, false, document.Objects.Count);
+
+            if (source != null)
+                panel.AddSource(source);
+
+            return panel;
+        }
+
         static IGH_Component CreateEasyBimComponent(
             GH_Document document,
             string name,
@@ -92,8 +291,7 @@ namespace EasyBim.RhinoInside.Grasshopper
             float x,
             float y)
         {
-            var proxy = Instances.ComponentServer.FindObjectByName(name, true, true);
-            if (proxy == null)
+            var proxy = Instances.ComponentServer.FindObjectByName(name, true, true);            if (proxy == null)
             {
                 throw new InvalidOperationException(
                     "未找到 Grasshopper 组件“" + name + "”（GUID " + guid + "）。" +

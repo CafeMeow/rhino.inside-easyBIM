@@ -1,0 +1,27 @@
+{
+  "name": "缺参与补默认值检查",
+  "version": "1.0.0",
+  "description": "查询指定类别构件，用 Filter Elements(not-exists) 找出缺少目标参数的构件，列出这些构件已有参数，再用 Batch Set Parameter 补默认值。",
+  "author": "rhino.inside-easyBIM",
+  "inputs": [
+    {
+      "name": "Category",
+      "description": "查询类别，例如 墙",
+      "default": "墙"
+    },
+    {
+      "name": "ParameterKey",
+      "description": "要检查并补齐的参数键",
+      "default": "GH_Area"
+    },
+    {
+      "name": "DefaultValue",
+      "description": "参数缺失时补写的默认值",
+      "default": "0"
+    }
+  ],
+  "outputs": [
+    "MissingCount",
+    "FilledCount"
+  ]
+}

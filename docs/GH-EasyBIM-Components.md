@@ -1,7 +1,7 @@
-# GH EasyBIM 组件（第一批只读 + 第二批写回 + 第三批 RIR 上下文）
+# GH EasyBIM 组件（第一批只读 + 第二批写回 + 第三批 RIR 上下文 + 第四批查询/批量/导出）
 
-> 分支：`feat/gh-easybim-components`（第一批，只读）、`feat/gh-write-components`（第二批，写回）、`feat/gh-rir-batch3`（第三批，RIR 风格上下文）。
-> 范围：20 个 Grasshopper 组件（8 只读 + 6 写回 + 6 上下文）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
+> 分支：`feat/gh-easybim-components`（第一批，只读）、`feat/gh-write-components`（第二批，写回）、`feat/gh-rir-batch3`（第三批，RIR 风格上下文）、`feat/gh-batch4`（第四批，8 个查询增强/批量/导出电池）。
+> 范围：28 个 Grasshopper 组件（8 只读 + 6 写回 + 6 上下文 + 8 第四批）+ 构件/文档/事务 Goo + `IEasyBimGateway` 抽象 + Stub 内存网关 + `EbapiEasyBimGateway` 骨架。
 > 不包含：`easybim2rhino` 代码复制；`easybim-api` 实现代码改动；真实网关仍需 Windows 真机按 `[待确认]` 项落地。
 
 ## 1. 签名来源与边界
@@ -490,7 +490,70 @@ Linux 上用同一份 `ContextSmoke.cs` + Contracts/Interop 源码的 net8 驱�
 - `--context-smoke` 的 Linux net8 驱动结果：**31/31 通过**；
 - 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
 
-## 12. 参考出处
+## 12. 第四批：查询增强、批量写回与导入导出
+
+> 分支：`feat/gh-batch4`（从 `feat/rir-mvp` 切出）。新增 8 个电池，`.gha` 共 **28 个**；旧 20 个电池的输入输出未改。
+> 详细说明（工作流模板、打包、Stub 测试、Windows 待验证）见 [GH Batch 4](GH-Batch4.md)。
+
+### 12.1 组件清单
+
+| 电池 | 输入 | 输出 | 宿主 API |
+| --- | --- | --- | --- |
+| EasyBIM Query Elements Advanced | Document、Category、Layer、Type、Parameters、Level、View、Selection、Limit | Elements、Count、Report | `ELEMENT_QUERY` + `ELEMENT_PROPS`（Level/View 依赖参数，`[待确认]`） |
+| EasyBIM Parameter Schema | Document、Category、Type、Limit | Keys、Types、ReadOnly、Defaults、Count、Report | `ELEMENT_QUERY` + `ELEMENT_PROPS`（ReadOnly `[待确认]`） |
+| EasyBIM Batch Set Parameter | Document、Transaction、Elements、Keys、Values | SuccessCount、Failures、Report | `ELEMENT_PROPS` setter + `TXN.SCOPE` |
+| EasyBIM Element BoundingBox | Document、Element、Geometry、Tolerance | Min、Max、Center、Dimensions、Report | `ELE_GEOM_REFS`（或直接用 Rhino 几何） |
+| EasyBIM Element Quantity | Document、Element、Geometry、Units | Area、Volume、Length、Report | `ELE_GEOM_REFS` + 网格质量属性计算 |
+| EasyBIM Filter Elements | Document、Elements、Category、Layer、Type、ParameterKey、Operator、Value | Elements、Count、Report | `ELEMENT_PROPS`（参数过滤） |
+| EasyBIM Export | Path、Format、Headers、Rows | Path、Count、Report | 纯本地文件（无 EasyBIM API） |
+| EasyBIM Copy Element | Document、Transaction、Element、Offset、Rotation、Count | Elements、Count、Report | `ELEMENT_ADD` + `ELEMENT_TRANSFORM*` |
+
+### 12.2 分层与可测试性
+
+新增的纯逻辑放在 `src/EasyBim.RhinoInside.Contracts/`（无 Rhino / Grasshopper 引用），GH 电池只做输入收集与报告：
+
+| 文件 | 职责 |
+| --- | --- |
+| `EasyBimFilter.cs` | 操作符解析与构件过滤匹配（equals / contains / exists / not-exists / > / <） |
+| `EasyBimParameterSchema.cs` | 参数键聚合、类型推断、默认值、出现次数 |
+| `EasyBimGeometryMeasure.cs` | 包围盒、面积/体积/长度（网格三角面与有向四面体） |
+| `EasyBimTableExport.cs` | CSV/JSON 序列化、行拆分、补齐/截断、可操作错误 |
+
+这样 `--batch4-smoke` 可以在 Linux（net8 驱动链接同一份源码）上验证这些逻辑，不需要启动 Rhino。
+
+### 12.3 典型连线
+
+```text
+# 过滤 + 批量写
+Query Elements → Filter Elements（Key=GH_Area, Operator=not-exists）
+                → Batch Set Parameter（Keys=GH_Area, Values=0）→ Panel SuccessCount
+
+# 工程量 + 导出
+Element Quantity.Area → Mass Addition → Panel
+Element Quantity.Area → Format("{0:F2}") → Export.Rows（Headers=AreaHeader, Path=ExportPath）
+
+# 复制
+Query Elements.Elements → Copy Element（Offset=4000, Rotation=90, Count=3）→ Elements/Count
+```
+
+### 12.4 Stub 测试与构建
+
+- `--write-smoke` 32/32、`--context-smoke` 31/31、`--batch4-smoke` **121/121**（Linux net8 驱动）；
+- 四腿 `Debug/Release × R8/R7` 构建 0 error；`.gha` 28 个组件；
+- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`。
+
+### 12.5 `[待确认]`（第四批新增）
+
+| # | 项 | 影响 |
+| --- | --- | --- |
+| 31 | 构件标高/视图参数键名 | Query Elements Advanced 的 Level / View 过滤 |
+| 32 | 属性只读标记 | Parameter Schema 的 ReadOnly |
+| 33 | 批量写在真实事务中的原子性 | Batch Set Parameter 回滚范围 |
+| 34 | 网格体积 vs Brep 质量属性 | Element Quantity 精度 |
+| 35 | 复制时参数/类型继承规则 | Copy Element 业务语义 |
+| 36 | CSV 编码/分隔符偏好 | Export 下游兼容 |
+
+## 13. 参考出处
 
 - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
 - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；

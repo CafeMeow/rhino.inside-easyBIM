@@ -277,6 +277,8 @@ namespace EasyBim.RhinoInside.Commands
 
             text += Environment.NewLine + Environment.NewLine +
                     "文件：" + workflow.GhxPath;
+            if (!string.IsNullOrEmpty(workflow.Version))
+                text += Environment.NewLine + "版本：" + workflow.Version;
             if (!string.IsNullOrEmpty(workflow.Author))
                 text += Environment.NewLine + "作者：" + workflow.Author;
             if (workflow.HasMetadata)

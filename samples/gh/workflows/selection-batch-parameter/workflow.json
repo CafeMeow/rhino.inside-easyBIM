@@ -1,0 +1,21 @@
+{
+  "name": "选择集批量写参数",
+  "version": "1.0.0",
+  "description": "读取 EasyBIM 当前选择集，用一个事务给所有选中构件写入同一个参数（默认 GH_Area=0），并用 Panel 输出成功数量。",
+  "author": "rhino.inside-easyBIM",
+  "inputs": [
+    {
+      "name": "Key",
+      "description": "要写入的参数键",
+      "default": "GH_Area"
+    },
+    {
+      "name": "Value",
+      "description": "统一写入的参数值",
+      "default": "0"
+    }
+  ],
+  "outputs": [
+    "SuccessCount"
+  ]
+}
