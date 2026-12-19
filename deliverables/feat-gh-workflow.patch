@@ -1,0 +1,1802 @@
+From 11460d26333098aa2afadd072e67dcf9dc393ec7 Mon Sep 17 00:00:00 2001
+From: traeagent <traeagent@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 15:14:28 +0800
+Subject: [PATCH] feat: add EasyBIM GH workflow entry (catalog, runner, window,
+ sample)
+
+- GhWorkflowCatalog: scan %LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows (EASYBIM_WORKFLOW_DIR override) for *.ghx, optional workflow.json metadata
+- GhWorkflowRunner: reuse GhPlayer/GhEngine, inputs + Bake + report, actionable errors
+- GhWorkflowCommand + code-only WPF window: list, description, inputs, Run, Bake, result log; Ribbon GH group entry
+- Sample wall-area-parameter: workflow.json + build-workflow.ps1 + EasyBimBuildWallAreaWorkflow command
+- docs/GH-Workflow.md
+---
+ README.md                                     |  12 +-
+ docs/GH-EasyBIM-Components.md                 |   1 +
+ docs/GH-Workflow.md                           | 232 +++++++++++
+ .../wall-area-parameter/build-workflow.ps1    |  49 +++
+ .../wall-area-parameter/workflow.json         |  15 +
+ .../EasyBimPlugin.cs                          |   8 +
+ .../GhWorkflowCommand.cs                      |  70 ++++
+ .../GhWorkflowWindow.cs                       | 382 ++++++++++++++++++
+ .../EasyBim.RhinoInside.Grasshopper.csproj    |   5 +
+ .../Workflows/GhWorkflowCatalog.cs            | 300 ++++++++++++++
+ .../Workflows/GhWorkflowInfo.cs               | 121 ++++++
+ .../Workflows/GhWorkflowRunner.cs             | 155 +++++++
+ .../Workflows/GhWorkflowSampleBuilder.cs      | 231 +++++++++++
+ .../BuildWallAreaWorkflowRhinoCommand.cs      |  50 +++
+ 14 files changed, 1630 insertions(+), 1 deletion(-)
+ create mode 100644 docs/GH-Workflow.md
+ create mode 100644 samples/gh/workflows/wall-area-parameter/build-workflow.ps1
+ create mode 100644 samples/gh/workflows/wall-area-parameter/workflow.json
+ create mode 100644 src/EasyBim.RhinoInside.Commands/GhWorkflowCommand.cs
+ create mode 100644 src/EasyBim.RhinoInside.Commands/GhWorkflowWindow.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowCatalog.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowInfo.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowRunner.cs
+ create mode 100644 src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowSampleBuilder.cs
+ create mode 100644 src/EasyBim.RhinoInside.RhinoPlugin/BuildWallAreaWorkflowRhinoCommand.cs
+
+diff --git a/README.md b/README.md
+index 690a028..f4f6f79 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ 在 EasyBIM 宿主内通过 Rhino.Inside 启动 Rhino，并逐步打通 Rhino 与 BIM 工作流。
+ 
+-当前阶段：**GH EasyBIM 组件（三批共 20 个）代码与四腿 Linux 编译完成，Windows 运行时未验证**。
++当前阶段：**GH EasyBIM 组件（三批共 20 个）与「GH 工作流」入口代码完成，四腿 Linux 编译通过，Windows 运行时未验证**。
+ 
+ 已完成：
+ 
+@@ -11,6 +11,7 @@
+ - **GH EasyBIM 组件（第一批只读）**：8 个只读组件（Document / Layers / Query Elements / Element Identity / Element Parameters / Element Geometry / Selection / Brep→Mesh），通过 `IEasyBimGateway` 与 EasyBIM 解耦。
+ - **GH EasyBIM 组件（第二批写回）**：6 个写回组件（Transaction / Element By UniqueId / Add Element / Set Parameter / Delete Element / Transform Element），支持自动短事务、外层事务、失败回滚。
+ - **GH EasyBIM 组件（第三批 RIR 上下文）**：6 个上下文组件（Views / Levels / Grids / Categories / Types / Selection Set），补齐 RIR 风格的视图、标高、轴网、类别、类型与选择集入口。
++- **GH 工作流**：Ribbon「GH 工作流」→ 工作流列表 → 填写 metadata 输入 → headless 运行 → 结果日志，可选 Bake；工作流目录与 `workflow.json` 格式见文档。
+ 
+ ## M0 目标
+ 
+@@ -55,6 +56,7 @@ docs/
+   M0-手动验证.md                     M0 的 Windows 手动验证步骤、判定标准、排障
+   GH-Player-验证.md                  GH 加载顺序、线程约束、示例与 harness 验证
+   GH-EasyBIM-Components.md           EasyBIM GH 组件清单、典型连线、Windows 验证与 [待确认] 项
++  GH-Workflow.md                     GH 工作流目录、workflow.json、运行入口、Stub/真实网关与排错
+ ```
+ 
+ ## 构建
+@@ -111,6 +113,14 @@ GH EasyBIM 组件：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。关
+ - 无 EasyBIM 验证：设置 `EASYBIM_USE_STUB=1` 启用 Stub 内存网关，或运行 `EasyBim.RhinoInside.GhHarness.exe --write-smoke` / `--context-smoke`；
+ - 当前 `EbapiEasyBimGateway` 为骨架，未实现真实 EasyBIM 读写；API 不可用或写失败时会给出可操作 RuntimeError + 结构化 Report，不静默返回空。
+ 
++GH 工作流：见 [GH 工作流](docs/GH-Workflow.md)。关键入口：
++
++- Ribbon → `Rhino.Inside` →「GH 工作流」；
++- 工作流目录：`%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows`，可用 `EASYBIM_WORKFLOW_DIR` 覆盖；
++- 每个工作流 = `.ghx` + 可选 `workflow.json`（name/description/author/inputs/outputs）；
++- 示例：`samples/gh/workflows/wall-area-parameter/`，Windows 上运行 `build-workflow.ps1` 生成 `.ghx`；
++- 运行结果复用 `GhPlayer` 报告；Bake 可选；失败给可操作原因，不崩溃。
++
+ GH 约束摘要：`Grasshopper.dll` / `GH_IO.dll` 从 Rhino 安装目录加载，**不复制**到输出；所有 Rhino/GH 调用必须在 Rhino UI 线程（STA）；Rhino 8 的标准几何组件位于外部 `.gha`，headless 初始化会加载组件库。
+ 
+ ## 许可与参考
+diff --git a/docs/GH-EasyBIM-Components.md b/docs/GH-EasyBIM-Components.md
+index 7576945..d51dcde 100644
+--- a/docs/GH-EasyBIM-Components.md
++++ b/docs/GH-EasyBIM-Components.md
+@@ -495,4 +495,5 @@ Linux 上用同一份 `ContextSmoke.cs` + Contracts/Interop 源码的 net8 驱
+ - EasyBIM API 能力清单与对接矩阵：M0.5 交付物 `api-inventory.md` / `api-integration-matrix.md`；
+ - Rhino.Inside 宿主加载方式参考 `mcneel/rhino.inside-revit`（MIT）与 `mcneel/rhino.inside-autocad`（MIT）；
+ - GH Player 阶段：`docs/GH-Player-验证.md`；
++- GH 工作流入口：`docs/GH-Workflow.md`；
+ - `easybim2rhino` 无 LICENSE，本批次未复制其代码。
+diff --git a/docs/GH-Workflow.md b/docs/GH-Workflow.md
+new file mode 100644
+index 0000000..ab988e8
+--- /dev/null
++++ b/docs/GH-Workflow.md
+@@ -0,0 +1,232 @@
++# GH 工作流（EasyBIM 入口）
++
++> 分支：`feat/gh-workflow`（从 `feat/gh-rir-batch3` 切出）。
++> 目标：在 EasyBIM Ribbon 点「GH 工作流」→ 看工作流列表 → 选一个 → 填输入 → 运行 → 看结果，可选 Bake。
++> 工作流是带 EasyBIM 电池的 `.ghx`；运行复用现有 `GhPlayer` / `GhEngine`。
++
++## 1. 工作流放在哪
++
++默认目录：
++
++```text
++%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows
++```
++
++可用环境变量覆盖：
++
++```text
++EASYBIM_WORKFLOW_DIR=D:\EasyBIM\Workflows
++```
++
++目录结构（推荐一个工作流一个子目录）：
++
++```text
++Workflows\
++  wall-area-parameter\
++    wall-area-parameter.ghx
++    workflow.json
++  其他工作流\
++    other.ghx
++```
++
++`GhWorkflowCatalog` 递归扫描 `*.ghx`；没有 `workflow.json` 也会按文件名列出。
++
++## 2. workflow.json 格式
++
++主文件名固定为 `workflow.json`（同目录）；也兼容 `<ghx文件名>.workflow.json` 与 `<ghx文件名>.json`。
++
++```json
++{
++  "name": "墙面面积写参数",
++  "description": "查询 Category=墙 的构件，计算面积并写入参数 GH_Area。",
++  "author": "rhino.inside-easyBIM",
++  "inputs": [
++    {
++      "name": "WallCategory",
++      "description": "墙体类别名",
++      "default": "墙"
++    }
++  ],
++  "outputs": ["Count"]
++}
++```
++
++字段：
++
++| 字段 | 必填 | 说明 |
++| --- | --- | --- |
++| `name` | 否 | 列表显示名；缺省用 `.ghx` 文件名 |
++| `description` | 否 | 窗口描述 |
++| `author` | 否 | 作者 |
++| `inputs` | 否 | 输入数组；每项 `name` / `description` / `default`，也支持字符串数组 |
++| `outputs` | 否 | 输出参数名数组；非空时只读取这些顶层输出 |
++
++`inputs[].name` 必须与 `.ghx` 中顶层输入参数（GH Param）的 `Name` 或 `NickName` 一致；`GhEngine` 按这两个名字注入持久数据。数字滑杆会自动转成数值，文本参数保持原字符串（避免 `001` 被数值化）。
++
++## 3. 示例工作流 wall-area-parameter
++
++文件：
++
++```text
++samples/gh/workflows/wall-area-parameter/workflow.json
++samples/gh/workflows/wall-area-parameter/build-workflow.ps1
++```
++
++目标连线：
++
++```text
++EasyBIM Document ──Document──┬──► EasyBIM Query Elements
++                             │        Category ← WallCategory (文本参数)
++                             │        │ Elements            │ Count
++                             │        ├──► EasyBIM Element Geometry ──Brep──► Area
++                             │        │                                      │ Area
++                             │        │                                      ▼
++                             │        │                                   Format ({0:F2})
++                             │        │                                      │ Result
++                             │        └──► EasyBIM Set Parameter ◄────────────┘
++                             │                  Key = GH_Area
++                             │                  Element ← Query.Elements
++                             └──────────────────► 各组件 Document
++                                                        Count ──► Panel
++```
++
++说明：
++
++- `WallCategory` 是顶层文本参数，metadata 的输入名与它一致；
++- `Set Parameter` 的 `Key` 用持久数据固定为 `GH_Area`；
++- `Set Parameter` 不接 Transaction，使用每个写组件的自动短事务；
++- `Query Elements` 输出的是列表，`Area` / `Set Parameter` 的输入是 item 访问；GH 会按列表长度逐项迭代，因此每面墙都会各算一次面积、各写一次 `GH_Area`（`Element` 与 `Value` 一一对应）；
++- `Area` 读取 Geometry 的 Brep；`Format` 把面积格式化为 `{0:F2}`；面积单位是 Rhino 模型单位的平方（EasyBIM 几何为 mm 时为 mm²；需要 m² 时可在 GH 中除以 1,000,000）；
++- `Panel` 输出查询到的构件数量。
++
++### 3.1 生成 .ghx
++
++方式 A：脚本（推荐，Windows 上跑一次）
++
++```powershell
++powershell -ExecutionPolicy Bypass -File .\samples\gh\workflows\wall-area-parameter\build-workflow.ps1 `
++  -RhinoExe "C:\Program Files\Rhino 8\System\Rhino.exe"
++```
++
++前置条件：
++
++1. `EasyBim.RhinoInside.Grasshopper.EasyBim.gha` 与依赖 DLL 已放入 `%APPDATA%\Grasshopper\Libraries`；
++2. `EasyBim.RhinoInside.RhinoPlugin.rhp` 已安装（`scripts/deploy.ps1`）并由 Rhino 加载（提供 `EasyBimBuildWallAreaWorkflow` 命令）；
++3. Rhino 8 已安装；插件是 net48，脚本以 `/netfx` 启动 Rhino。
++
++脚本通过 `/runscript` 调用：
++
++```text
++Rhino.exe /nosplash /netfx /runscript=_-EasyBimBuildWallAreaWorkflow "D:\...\wall-area-parameter.ghx" _Enter
++```
++
++方式 B：在 Grasshopper 里手工搭
++
++1. 安装 `.gha` 与依赖 DLL，重启 Rhino；
++2. 打开 Grasshopper，按第 3 节连线；
++3. 顶层文本参数命名为 `WallCategory`，默认值 `墙`；
++4. `Set Parameter` 的 `Key` 输入右键设置持久数据 `GH_Area`；
++5. 保存为 `wall-area-parameter.ghx`；
++6. 把 `.ghx` 与 `workflow.json` 放入工作流目录。
++
++> 当前 Linux 环境无法启动 Rhino，仓库里没有预生成 `.ghx`；Windows 上跑一次脚本或手工保存即可。
++
++## 4. 在 EasyBIM 里运行
++
++1. 打开 EasyBIM 项目；
++2. Ribbon → `Rhino.Inside` → 「GH 工作流」；
++3. 窗口左侧选择工作流；
++4. 右侧查看 description/author/文件路径；
++5. 按 `workflow.json` 的 inputs 填写输入；
++6. 勾选 `运行后 Bake 输出几何到当前 Rhino 文档`（可选，默认不勾）；
++7. 点「运行」；
++8. 下方「运行结果」显示 `GhRunResult` 报告：求解状态、组件数、输出参数、几何数、Bake 数、RuntimeErrors、Warnings、耗时；
++9. 失败时状态栏与日志给出可操作原因；窗口不崩溃。
++
++按钮：
++
++| 按钮 | 行为 |
++| --- | --- |
++| 刷新 | 重新扫描工作流目录 |
++| 打开目录 | 创建并打开工作流目录（资源管理器） |
++| 运行 | 当前工作流 + 当前输入 + Bake 选项 |
++| 关闭 | 关闭窗口 |
++
++## 5. 代码结构
++
++| 文件 | 职责 |
++| --- | --- |
++| `src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowInfo.cs` | 工作流/输入/扫描结果模型 |
++| `.../GhWorkflowCatalog.cs` | 目录解析、递归扫描、workflow.json 解析 |
++| `.../GhWorkflowRunner.cs` | 输入打包为 `GhRunRequest`，复用 `GhPlayer.Run`，输出报告 |
++| `.../GhWorkflowSampleBuilder.cs` | 用 GH API 生成 wall-area-parameter `.ghx` |
++| `src/EasyBim.RhinoInside.Commands/GhWorkflowCommand.cs` | EasyBIM 命令入口（启动 RhinoHost → 打开窗口） |
++| `.../GhWorkflowWindow.cs` | 纯代码 WPF 窗口 |
++| `src/EasyBim.RhinoInside.RhinoPlugin/BuildWallAreaWorkflowRhinoCommand.cs` | `EasyBimBuildWallAreaWorkflow` 命令，供脚本调用 |
++
++线程：窗口与 `GhWorkflowRunner.Run` 都在 Rhino UI 线程（STA）；`GhPlayer` 内部通过 `GhThreadGuard` 断言，禁止在 GH 求解线程直接调。
++
++## 6. Stub / 真实网关切换
++
++工作流里的 EasyBIM 电池通过 `IEasyBimGateway` 取数/写回：
++
++| 环境 | 网关 | 说明 |
++| --- | --- | --- |
++| EasyBIM 宿主 + 已实现 `EbapiEasyBimGateway` | EBAPI | 真实项目数据 |
++| 无 EasyBIM，设置 `EASYBIM_USE_STUB=1` | Stub 内存 | 视图/标高/轴网/类别/类型/构件/选择集均为模拟数据 |
++| 无 EasyBIM，未设置 | 未启用 Stub | 组件报可操作错误，不返回假数据 |
++
++当前 `EbapiEasyBimGateway` 仍是骨架（`[待确认]`），所以在真实 EasyBIM 里运行工作流会得到 `NotImplemented` 错误；需要先按 `docs/GH-EasyBIM-Components.md` 落地真实网关。Stub 可用来验证工作流结构、输入注入、GH 求解与报告链路，但写回只写内存。
++
++## 7. 排错
++
++| 现象 | 原因/处理 |
++| --- | --- |
++| 工作流列表为空 | 目录不存在或无 `.ghx`；点「打开目录」创建，放入 `.ghx` |
++| 有 `.ghx` 但名称是文件名 | 没有 `workflow.json`，或 JSON 解析失败；看结果区警告 |
++| 输入框为空 | `workflow.json` 没有 `inputs`；补 metadata，或运行后看 `MissingInputs` |
++| 输入填了但没生效 | 名称与 GH 顶层参数 `Name/NickName` 不一致；报告里 `MissingInputs` 会列出未命中的输入 |
++| 组件是 proxy / 未找到 EasyBIM 组件 | `.gha` 与依赖 DLL 未放入 GH Libraries；重启 Rhino |
++| 运行报“找不到 .ghx” | 文件被移动/删除；点「刷新」 |
++| 运行报“没有 EasyBIM 文档” | 先打开 EasyBIM 项目；或使用 `EASYBIM_USE_STUB=1` 验证 |
++| Bake 没有效果 | Bake 只处理 Rhino 几何输出；EasyBIM 写回由 Set Parameter 等组件完成 |
++| 生成示例 .ghx 失败 | 未安装 `.gha`、未加载 `.rhp`，或 Rhino 路径不对；看 Rhino 命令行输出 |
++
++日志：`EasyBimLog` 目录由 Core 提供；GH 运行结果同时写入 `GH` 日志。
++
++## 8. Windows 验证步骤
++
++1. 安装 `.gha` + 依赖 DLL 到 GH Libraries，安装 `.rhp`；
++2. 运行 `build-workflow.ps1`，确认生成 `.ghx`；
++3. 把 `.ghx` + `workflow.json` 放入 `%LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows\wall-area-parameter`；
++4. 打开 EasyBIM 项目（或设置 `EASYBIM_USE_STUB=1`）；
++5. Ribbon →「GH 工作流」→ 列表出现「墙面面积写参数」；
++6. 输入 `WallCategory=墙`，不勾 Bake，运行；
++7. 成功时报告应显示 Query/Geometry/Area/Format/Set Parameter 求解完成、输出 Count；
++8. 在 EasyBIM 中检查墙体参数的 `GH_Area` 已写入（真实网关落地后）；
++9. 勾选 Bake，用输出几何的工作流验证 Rhino 文档中新增对象；
++10. 故意把 `WallCategory` 改成不存在的类别，确认报告 0 构件/可操作错误，窗口不崩溃；
++11. 修改 `workflow.json` 为非法 JSON，确认列表仍显示文件并给解析警告；
++12. 关闭 EasyBIM 项目后运行，确认「无文档」错误可操作；
++13. 连续运行 20 次，确认无 GH 文档/句柄泄漏。
++
++## 9. `[待确认]` 项
++
++| # | 项 | 影响 |
++| --- | --- | --- |
++| 1 | `Area` / `Format` 组件的实际输入输出 NickName 在不同 GH 版本是否一致 | `GhWorkflowSampleBuilder` 的自动连线 |
++| 2 | EasyBIM 电池在 headless GH 中的 UI 线程/网关可用性 | 工作流实际运行 |
++| 3 | `GetViews/Levels/...` 与写回 API 的真实签名 | 真实网关（见 GH-EasyBIM-Components.md） |
++| 4 | `workflow.json` 是否需要更多字段（版本、标签、Bake 默认值） | catalog/窗口扩展 |
++| 5 | `%LOCALAPPDATA%` 重定向/多用户场景 | 目录解析 |
++| 6 | Bake 与 EasyBIM 写回的先后顺序 | 工作流语义 |
++| 7 | 工作流运行失败时是否需要自动回滚 EasyBIM 事务 | 原子性 |
++| 8 | 大工作流的超时/取消 | UI 响应性 |
++
++## 10. 构建与测试
++
++- 四腿 `Debug/Release × R8/R7` 构建 0 error；
++- `.gha` 仍为 20 个组件（本批次不新增 GH 组件）；
++- 产物根目录不含 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`；
++- Stub 网关回归：`--write-smoke` 32/32、`--context-smoke` 31/31；
++- 工作流目录/manifest 的运行时验证需 Windows（Linux 仅编译与 JSON 语法校验）。
+diff --git a/samples/gh/workflows/wall-area-parameter/build-workflow.ps1 b/samples/gh/workflows/wall-area-parameter/build-workflow.ps1
+new file mode 100644
+index 0000000..b5d8e52
+--- /dev/null
++++ b/samples/gh/workflows/wall-area-parameter/build-workflow.ps1
+@@ -0,0 +1,49 @@
++<#
++.SYNOPSIS
++    生成「墙面面积写参数」示例工作流 .ghx。
++
++.DESCRIPTION
++    需要：
++      1. Windows + Rhino 8；
++      2. EasyBim.RhinoInside.Grasshopper.EasyBim.gha 与依赖 DLL 已放入
++         %APPDATA%\Grasshopper\Libraries（或 Rhino 插件目录）；
++      3. EasyBim.RhinoInside.RhinoPlugin.rhp 已随 scripts/deploy.ps1 安装并由 Rhino 加载
++         （提供 EasyBimBuildWallAreaWorkflow 命令）。
++    插件是 net48，Rhino 8 需以 /netfx 模式启动；脚本通过 /runscript 调用该命令，生成 .ghx 后退出。
++    没有安装 .gha 时，命令会给出“未找到 EasyBIM 组件”的可操作错误。
++
++.EXAMPLE
++    powershell -ExecutionPolicy Bypass -File build-workflow.ps1
++#>
++param(
++    [string]$RhinoExe = "C:\Program Files\Rhino 8\System\Rhino.exe",
++    [string]$Output = (Join-Path $PSScriptRoot "wall-area-parameter.ghx")
++)
++
++$ErrorActionPreference = "Stop"
++
++if (-not (Test-Path -LiteralPath $RhinoExe)) {
++    throw "找不到 Rhino：$RhinoExe。请用 -RhinoExe 指定 Rhino.exe。"
++}
++
++$ghaLibrary = Join-Path $env:APPDATA "Grasshopper\Libraries\EasyBim.RhinoInside.Grasshopper.EasyBim.gha"
++if (-not (Test-Path -LiteralPath $ghaLibrary)) {
++    Write-Warning "未在 $ghaLibrary 找到 EasyBIM .gha。请先安装 .gha 与依赖 DLL，否则生成会失败。"
++}
++
++$outputDirectory = Split-Path -Parent $Output
++if ($outputDirectory -and -not (Test-Path -LiteralPath $outputDirectory)) {
++    New-Item -ItemType Directory -Path $outputDirectory | Out-Null
++}
++
++$script = "_-EasyBimBuildWallAreaWorkflow `"$Output`" _Enter"
++Write-Host "启动 Rhino 生成工作流：$Output"
++Start-Process -FilePath $RhinoExe -ArgumentList @("/nosplash", "/netfx", "/runscript=$script") -Wait
++
++if (-not (Test-Path -LiteralPath $Output)) {
++    throw "生成失败：未找到 $Output。请查看 Rhino 命令行输出；常见原因是 .gha 未加载或插件未加载。"
++}
++
++Write-Host "已生成：$Output"
++Write-Host "把该 .ghx 与同目录 workflow.json 放到 %LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows\wall-area-parameter\，"
++Write-Host "然后在 EasyBIM 的 Ribbon 中点击「GH 工作流」即可看到。"
+diff --git a/samples/gh/workflows/wall-area-parameter/workflow.json b/samples/gh/workflows/wall-area-parameter/workflow.json
+new file mode 100644
+index 0000000..74adb37
+--- /dev/null
++++ b/samples/gh/workflows/wall-area-parameter/workflow.json
+@@ -0,0 +1,15 @@
++{
++  "name": "墙面面积写参数",
++  "description": "查询 Category=墙 的 EasyBIM 构件，读取几何并计算面积，把结果写入参数 GH_Area，并用 Panel 输出构件数量。",
++  "author": "rhino.inside-easyBIM",
++  "inputs": [
++    {
++      "name": "WallCategory",
++      "description": "EasyBIM 墙体类别名，对应 EasyBIM Query Elements 的 Category 输入",
++      "default": "墙"
++    }
++  ],
++  "outputs": [
++    "Count"
++  ]
++}
+diff --git a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+index 6225258..5cda2de 100644
+--- a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
++++ b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+@@ -18,6 +18,7 @@ namespace EasyBim.RhinoInside.Addin
+         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
+         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
+         const string GhCommandName = "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand";
++        const string WorkflowCommandName = "EasyBim.RhinoInside.Commands.GhWorkflowCommand";
+         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
+ 
+         public Result OnStartup(ExternalCommandData commandData)
+@@ -44,6 +45,13 @@ namespace EasyBim.RhinoInside.Addin
+                     IconUri,
+                     TextAlignType.Bottom,
+                     "选择 .ghx，在插件进程内 headless 运行 Grasshopper 并 Bake 输出几何");
++                ribbon.AddButton(
++                    group,
++                    "GH 工作流",
++                    WorkflowCommandName,
++                    IconUri,
++                    TextAlignType.Bottom,
++                    "从工作流列表选择一个带 EasyBIM 电池的 .ghx，填写输入并运行，可选 Bake");
+                 ribbon.AddGroup(tab.Header.ToString(), group, true);
+ 
+                 EasyBimLog.Write("Addin", "OnStartup 完成：已注册 Ribbon 选项卡。");
+diff --git a/src/EasyBim.RhinoInside.Commands/GhWorkflowCommand.cs b/src/EasyBim.RhinoInside.Commands/GhWorkflowCommand.cs
+new file mode 100644
+index 0000000..3542d0b
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Commands/GhWorkflowCommand.cs
+@@ -0,0 +1,70 @@
++using System;
++using System.Windows;
++using System.Windows.Interop;
++using EBAPI.Core;
++using EBAPI.Enums;
++using EasyBim.RhinoInside.Core;
++
++namespace EasyBim.RhinoInside.Commands
++{
++    /// <summary>
++    /// EasyBIM 命令入口：打开「GH 工作流」窗口。
++    /// 命令字符串为 "EasyBim.RhinoInside.Commands.GhWorkflowCommand"。
++    /// </summary>
++    [CommandType("Rhino.Inside", "GH 工作流")]
++    public sealed class GhWorkflowCommand : IExternalCommand
++    {
++        public Result Execute(ExternalCommandData commandData)
++        {
++            try
++            {
++                var hostHandle = HostWindow.GetHandle();
++                var start = RhinoHost.Start(hostHandle);
++                if (!start.Success)
++                {
++                    MessageBox.Show(
++                        BuildStartupFailureReport(start),
++                        "Rhino.Inside easyBIM - 启动失败",
++                        MessageBoxButton.OK,
++                        MessageBoxImage.Error);
++                    return Result.Failed;
++                }
++
++                var window = new GhWorkflowWindow();
++                if (hostHandle != IntPtr.Zero)
++                    new WindowInteropHelper(window).Owner = hostHandle;
++
++                window.ShowDialog();
++                return Result.Succeeded;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhWorkflowCommand", exception);
++                MessageBox.Show(
++                    "打开 GH 工作流窗口失败：" + Environment.NewLine + exception,
++                    "Rhino.Inside easyBIM - 异常",
++                    MessageBoxButton.OK,
++                    MessageBoxImage.Error);
++                return Result.Failed;
++            }
++        }
++
++        static string BuildStartupFailureReport(RhinoHostStartResult start)
++        {
++            var report = start.Message;
++
++            if (start.Steps.Count > 0)
++            {
++                report += Environment.NewLine + Environment.NewLine + "已执行步骤：";
++                for (var i = 0; i < start.Steps.Count; i++)
++                    report += Environment.NewLine + "  " + (i + 1) + ". " + start.Steps[i];
++            }
++
++            if (start.Error != null)
++                report += Environment.NewLine + Environment.NewLine + start.Error;
++
++            report += Environment.NewLine + Environment.NewLine + "日志目录：" + EasyBimLog.DirectoryPath;
++            return report;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Commands/GhWorkflowWindow.cs b/src/EasyBim.RhinoInside.Commands/GhWorkflowWindow.cs
+new file mode 100644
+index 0000000..6df2fce
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Commands/GhWorkflowWindow.cs
+@@ -0,0 +1,382 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.IO;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Media;
++using EasyBim.RhinoInside.Grasshopper;
++
++namespace EasyBim.RhinoInside.Commands
++{
++    /// <summary>
++    /// EasyBIM「GH 工作流」窗口：工作流列表 → 描述/输入 → Run → 结果，可选 Bake。
++    /// 纯代码 WPF（无 XAML），避免额外 XAML 编译链；必须在 Rhino UI 线程显示与运行。
++    /// </summary>
++    public sealed class GhWorkflowWindow : Window
++    {
++        readonly ListBox workflowList = new ListBox();
++        readonly TextBox directoryBox = new TextBox();
++        readonly TextBox descriptionBox = new TextBox();
++        readonly StackPanel inputPanel = new StackPanel();
++        readonly CheckBox bakeCheck = new CheckBox();
++        readonly TextBox resultBox = new TextBox();
++        readonly TextBlock statusText = new TextBlock();
++        readonly Button runButton = new Button();
++        readonly Dictionary<string, TextBox> inputBoxes =
++            new Dictionary<string, TextBox>(StringComparer.OrdinalIgnoreCase);
++
++        GhWorkflowScanResult scan;
++
++        public GhWorkflowWindow()
++        {
++            Title = "Rhino.Inside easyBIM - GH 工作流";
++            Width = 1000;
++            Height = 720;
++            MinWidth = 780;
++            MinHeight = 540;
++            WindowStartupLocation = WindowStartupLocation.CenterOwner;
++
++            Content = BuildLayout();
++            Loaded += delegate { RefreshCatalog(); };
++        }
++
++        UIElement BuildLayout()
++        {
++            var root = new Grid();
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++
++            root.Children.Add(BuildHeader());
++
++            var body = new Grid();
++            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
++            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
++            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
++            Grid.SetRow(body, 1);
++
++            workflowList.Margin = new Thickness(8);
++            workflowList.DisplayMemberPath = "DisplayName";
++            workflowList.SelectionChanged += delegate { ShowSelectedWorkflow(); };
++            body.Children.Add(workflowList);
++
++            var splitter = new GridSplitter
++            {
++                Width = 5,
++                HorizontalAlignment = HorizontalAlignment.Stretch,
++                VerticalAlignment = VerticalAlignment.Stretch,
++                ResizeBehavior = GridResizeBehavior.PreviousAndNext
++            };
++            Grid.SetColumn(splitter, 1);
++            body.Children.Add(splitter);
++
++            var details = BuildDetails();
++            Grid.SetColumn(details, 2);
++            body.Children.Add(details);
++
++            root.Children.Add(body);
++
++            var buttons = BuildButtons();
++            Grid.SetRow(buttons, 2);
++            root.Children.Add(buttons);
++
++            statusText.Margin = new Thickness(10, 4, 10, 6);
++            statusText.TextWrapping = TextWrapping.Wrap;
++            Grid.SetRow(statusText, 3);
++            root.Children.Add(statusText);
++
++            return root;
++        }
++
++        UIElement BuildHeader()
++        {
++            var panel = new DockPanel { LastChildFill = true, Margin = new Thickness(8, 8, 8, 0) };
++
++            var label = new TextBlock
++            {
++                Text = "工作流目录：",
++                VerticalAlignment = VerticalAlignment.Center,
++                Margin = new Thickness(0, 0, 6, 0)
++            };
++            DockPanel.SetDock(label, Dock.Left);
++            panel.Children.Add(label);
++
++            var openButton = new Button
++            {
++                Content = "打开目录",
++                Width = 80,
++                Margin = new Thickness(6, 0, 0, 0)
++            };
++            openButton.Click += delegate { OpenDirectory(); };
++            DockPanel.SetDock(openButton, Dock.Right);
++            panel.Children.Add(openButton);
++
++            var refreshButton = new Button
++            {
++                Content = "刷新",
++                Width = 60,
++                Margin = new Thickness(6, 0, 0, 0)
++            };
++            refreshButton.Click += delegate { RefreshCatalog(); };
++            DockPanel.SetDock(refreshButton, Dock.Right);
++            panel.Children.Add(refreshButton);
++
++            directoryBox.IsReadOnly = true;
++            directoryBox.Margin = new Thickness(0);
++            panel.Children.Add(directoryBox);
++
++            return panel;
++        }
++
++        UIElement BuildDetails()
++        {
++            var grid = new Grid { Margin = new Thickness(8) };
++            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(90) });
++            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
++            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
++
++            descriptionBox.IsReadOnly = true;
++            descriptionBox.AcceptsReturn = true;
++            descriptionBox.TextWrapping = TextWrapping.Wrap;
++            descriptionBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
++            descriptionBox.Margin = new Thickness(0, 0, 0, 6);
++            Grid.SetRow(descriptionBox, 0);
++            grid.Children.Add(descriptionBox);
++
++            var inputLabel = new TextBlock
++            {
++                Text = "输入（来自 workflow.json）",
++                FontWeight = FontWeights.Bold,
++                Margin = new Thickness(0, 0, 0, 4)
++            };
++            Grid.SetRow(inputLabel, 1);
++            grid.Children.Add(inputLabel);
++
++            var inputScroll = new ScrollViewer
++            {
++                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
++                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
++                Content = inputPanel,
++                MaxHeight = 180
++            };
++            Grid.SetRow(inputScroll, 2);
++            grid.Children.Add(inputScroll);
++
++            bakeCheck.Content = "运行后 Bake 输出几何到当前 Rhino 文档";
++            bakeCheck.Margin = new Thickness(0, 8, 0, 8);
++            Grid.SetRow(bakeCheck, 3);
++            grid.Children.Add(bakeCheck);
++
++            var resultLabel = new TextBlock
++            {
++                Text = "运行结果",
++                FontWeight = FontWeights.Bold,
++                Margin = new Thickness(0, 0, 0, 4)
++            };
++            Grid.SetRow(resultLabel, 4);
++            grid.Children.Add(resultLabel);
++
++            resultBox.IsReadOnly = true;
++            resultBox.AcceptsReturn = true;
++            resultBox.TextWrapping = TextWrapping.NoWrap;
++            resultBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
++            resultBox.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
++            resultBox.FontFamily = new FontFamily("Consolas");
++            resultBox.FontSize = 12;
++            Grid.SetRow(resultBox, 5);
++            grid.Children.Add(resultBox);
++
++            return grid;
++        }
++
++        UIElement BuildButtons()
++        {
++            var panel = new StackPanel
++            {
++                Orientation = Orientation.Horizontal,
++                HorizontalAlignment = HorizontalAlignment.Right,
++                Margin = new Thickness(8)
++            };
++
++            runButton.Content = "运行";
++            runButton.Width = 90;
++            runButton.IsDefault = true;
++            runButton.Click += delegate { RunSelectedWorkflow(); };
++            panel.Children.Add(runButton);
++
++            var closeButton = new Button
++            {
++                Content = "关闭",
++                Width = 90,
++                Margin = new Thickness(8, 0, 0, 0)
++            };
++            closeButton.IsCancel = true;
++            closeButton.Click += delegate { Close(); };
++            panel.Children.Add(closeButton);
++
++            return panel;
++        }
++
++        void RefreshCatalog()
++        {
++            try
++            {
++                scan = GhWorkflowCatalog.Scan();
++                directoryBox.Text = scan.Directory;
++                workflowList.ItemsSource = null;
++                workflowList.ItemsSource = scan.Workflows;
++                workflowList.SelectedIndex = scan.Workflows.Count > 0 ? 0 : -1;
++
++                if (!scan.DirectoryExists)
++                {
++                    statusText.Text = "工作流目录不存在。点击“打开目录”创建并放入 .ghx。";
++                    resultBox.Text = string.Join(Environment.NewLine, scan.Warnings.ToArray());
++                    return;
++                }
++
++                statusText.Text = "找到 " + scan.Workflows.Count + " 个工作流。";
++                if (scan.Warnings.Count > 0)
++                {
++                    resultBox.Text = string.Join(Environment.NewLine, scan.Warnings.ToArray());
++                    statusText.Text += "  " + scan.Warnings[0];
++                }
++                else if (scan.Workflows.Count == 0)
++                {
++                    resultBox.Text = "目录中没有 .ghx。请把 Grasshopper 保存的工作流放入：" +
++                                     Environment.NewLine + scan.Directory;
++                }
++            }
++            catch (Exception exception)
++            {
++                statusText.Text = "扫描工作流失败：" + exception.Message;
++                resultBox.Text = exception.ToString();
++            }
++        }
++
++        void ShowSelectedWorkflow()
++        {
++            inputPanel.Children.Clear();
++            inputBoxes.Clear();
++
++            var workflow = workflowList.SelectedItem as GhWorkflowInfo;
++            if (workflow == null)
++            {
++                descriptionBox.Text = "请选择左侧工作流。";
++                return;
++            }
++
++            var text = workflow.Description;
++            if (string.IsNullOrEmpty(text))
++                text = "（workflow.json 未提供 description）";
++
++            text += Environment.NewLine + Environment.NewLine +
++                    "文件：" + workflow.GhxPath;
++            if (!string.IsNullOrEmpty(workflow.Author))
++                text += Environment.NewLine + "作者：" + workflow.Author;
++            if (workflow.HasMetadata)
++                text += Environment.NewLine + "元数据：" + workflow.MetadataPath;
++            else
++                text += Environment.NewLine + "元数据：无（仅按 .ghx 文件名列出）";
++
++            descriptionBox.Text = text;
++
++            if (workflow.Inputs.Count == 0)
++            {
++                inputPanel.Children.Add(new TextBlock
++                {
++                    Text = "该工作流没有声明输入。可在同目录 workflow.json 的 inputs 中声明参数名。",
++                    TextWrapping = TextWrapping.Wrap,
++                    Foreground = Brushes.DimGray
++                });
++                return;
++            }
++
++            for (var i = 0; i < workflow.Inputs.Count; i++)
++            {
++                var input = workflow.Inputs[i];
++                var label = new TextBlock
++                {
++                    Text = input.Name +
++                           (string.IsNullOrEmpty(input.Description) ? string.Empty : "  —  " + input.Description),
++                    TextWrapping = TextWrapping.Wrap,
++                    Margin = new Thickness(0, i == 0 ? 0 : 8, 0, 2)
++                };
++                inputPanel.Children.Add(label);
++
++                var box = new TextBox { Text = input.DefaultValue };
++                inputPanel.Children.Add(box);
++                inputBoxes[input.Name] = box;
++            }
++        }
++
++        void RunSelectedWorkflow()
++        {
++            var workflow = workflowList.SelectedItem as GhWorkflowInfo;
++            if (workflow == null)
++            {
++                statusText.Text = "请先选择一个工作流。";
++                return;
++            }
++
++            var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
++            foreach (var pair in inputBoxes)
++                inputs[pair.Key] = pair.Value.Text ?? string.Empty;
++
++            runButton.IsEnabled = false;
++            Mouse.OverrideCursor = Cursors.Wait;
++            statusText.Text = "正在运行：" + workflow.DisplayName + " ...";
++            resultBox.Text = "运行中，请稍候...";
++            UpdateLayout();
++
++            try
++            {
++                var result = GhWorkflowRunner.Run(workflow, inputs, bakeCheck.IsChecked == true);
++                resultBox.Text = result.ToReport();
++                resultBox.ScrollToEnd();
++                statusText.Text = result.Success
++                    ? "运行成功：" + workflow.DisplayName
++                    : "运行失败：" + (result.Message ?? "详见结果日志");
++            }
++            catch (Exception exception)
++            {
++                resultBox.Text = "工作流运行异常：" + Environment.NewLine + exception;
++                statusText.Text = "运行异常：" + exception.Message;
++            }
++            finally
++            {
++                Mouse.OverrideCursor = null;
++                runButton.IsEnabled = true;
++            }
++        }
++
++        void OpenDirectory()
++        {
++            try
++            {
++                var directory = scan == null ? GhWorkflowCatalog.ResolveDirectory() : scan.Directory;
++                Directory.CreateDirectory(directory);
++                Process.Start(new ProcessStartInfo
++                {
++                    FileName = "explorer.exe",
++                    Arguments = "\"" + directory + "\"",
++                    UseShellExecute = true
++                });
++            }
++            catch (Exception exception)
++            {
++                MessageBox.Show(
++                    this,
++                    "无法打开工作流目录：" + exception.Message,
++                    "Rhino.Inside easyBIM",
++                    MessageBoxButton.OK,
++                    MessageBoxImage.Warning);
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj b/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
+index f3b9e7b..5121487 100644
+--- a/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
++++ b/src/EasyBim.RhinoInside.Grasshopper/EasyBim.RhinoInside.Grasshopper.csproj
+@@ -11,6 +11,11 @@
+     <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+   </ItemGroup>
+ 
++  <ItemGroup>
++    <Reference Include="System.Drawing" />
++    <Reference Include="System.Web.Extensions" />
++  </ItemGroup>
++
+   <Import Project="..\..\build\RhinoApi.targets" />
+   <Import Project="..\..\build\GrasshopperSdk.targets" />
+ 
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowCatalog.cs b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowCatalog.cs
+new file mode 100644
+index 0000000..8777577
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowCatalog.cs
+@@ -0,0 +1,300 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Web.Script.Serialization;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 扫描 %LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows 下的 *.ghx。
++    /// 目录可由 EASYBIM_WORKFLOW_DIR 或调用参数覆盖。
++    /// 每个工作流可选同目录的 workflow.json；没有元数据也照常列出 .ghx。
++    /// </summary>
++    public static class GhWorkflowCatalog
++    {
++        public const string DirectoryEnvironmentVariable = "EASYBIM_WORKFLOW_DIR";
++        public const string ManifestFileName = "workflow.json";
++
++        public static string ResolveDirectory(string overrideDirectory = null)
++        {
++            if (!string.IsNullOrEmpty(overrideDirectory))
++                return overrideDirectory.Trim().Trim('"');
++
++            var fromEnvironment = Environment.GetEnvironmentVariable(DirectoryEnvironmentVariable);
++            if (!string.IsNullOrEmpty(fromEnvironment))
++                return fromEnvironment.Trim().Trim('"');
++
++            return Path.Combine(
++                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
++                "RhinoInsideEasyBIM",
++                "Workflows");
++        }
++
++        public static GhWorkflowScanResult Scan(string overrideDirectory = null)
++        {
++            var directory = ResolveDirectory(overrideDirectory);
++            var result = new GhWorkflowScanResult(directory);
++
++            try
++            {
++                if (!Directory.Exists(directory))
++                {
++                    result.DirectoryExists = false;
++                    result.Warnings.Add(
++                        "工作流目录不存在：" + directory +
++                        "。请创建该目录并放入 .ghx（可附带 workflow.json），或设置环境变量 " +
++                        DirectoryEnvironmentVariable + " 指向其他目录。");
++                    return result;
++                }
++
++                result.DirectoryExists = true;
++
++                var files = Directory.GetFiles(directory, "*.ghx", SearchOption.AllDirectories);
++                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
++
++                for (var i = 0; i < files.Length; i++)
++                {
++                    try
++                    {
++                        result.Workflows.Add(Load(files[i], result.Warnings));
++                    }
++                    catch (Exception exception)
++                    {
++                        result.Warnings.Add("读取工作流失败 " + files[i] + "：" + exception.Message);
++                    }
++                }
++
++                if (result.Workflows.Count == 0)
++                {
++                    result.Warnings.Add(
++                        "目录中没有 .ghx 工作流：" + directory +
++                        "。请放入由 Grasshopper 保存的 .ghx 文件。");
++                }
++            }
++            catch (Exception exception)
++            {
++                result.Warnings.Add("扫描工作流目录失败：" + exception.Message);
++            }
++
++            return result;
++        }
++
++        static GhWorkflowInfo Load(string ghxPath, IList<string> warnings)
++        {
++            var folder = Path.GetDirectoryName(ghxPath) ?? string.Empty;
++            var baseName = Path.GetFileNameWithoutExtension(ghxPath);
++
++            var metadataPath = FindMetadata(folder, baseName);
++            var name = baseName;
++            var description = string.Empty;
++            var author = string.Empty;
++            var inputs = new List<GhWorkflowInput>();
++            var outputs = new List<string>();
++
++            if (!string.IsNullOrEmpty(metadataPath))
++            {
++                try
++                {
++                    var serializer = new JavaScriptSerializer();
++                    var root = serializer.Deserialize<Dictionary<string, object>>(
++                        File.ReadAllText(metadataPath));
++
++                    if (root != null)
++                    {
++                        name = Fallback(GetString(root, "name"), name);
++                        description = GetString(root, "description");
++                        author = GetString(root, "author");
++                        inputs = ParseInputs(GetValue(root, "inputs"));
++                        outputs = ParseOutputs(GetValue(root, "outputs"));
++                    }
++                }
++                catch (Exception exception)
++                {
++                    warnings.Add(
++                        "workflow.json 解析失败，已按无元数据列出：" + metadataPath +
++                        "（" + exception.Message + "）");
++                    metadataPath = string.Empty;
++                    name = baseName;
++                }
++            }
++
++            return new GhWorkflowInfo(
++                name,
++                description,
++                author,
++                ghxPath,
++                metadataPath,
++                inputs,
++                outputs);
++        }
++
++        static string FindMetadata(string folder, string baseName)
++        {
++            var candidates = new[]
++            {
++                Path.Combine(folder, ManifestFileName),
++                Path.Combine(folder, baseName + ".workflow.json"),
++                Path.Combine(folder, baseName + ".json")
++            };
++
++            for (var i = 0; i < candidates.Length; i++)
++            {
++                if (File.Exists(candidates[i]))
++                    return candidates[i];
++            }
++
++            return string.Empty;
++        }
++
++        static object GetValue(Dictionary<string, object> root, string key)
++        {
++            object value;
++            return root.TryGetValue(key, out value) ? value : null;
++        }
++
++        static string GetString(Dictionary<string, object> root, string key)
++        {
++            var value = GetValue(root, key);
++            if (value == null)
++                return string.Empty;
++
++            var text = value as string;
++            if (text != null)
++                return text;
++
++            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
++        }
++
++        static string Fallback(string value, string fallback)
++        {
++            return string.IsNullOrEmpty(value) ? fallback : value;
++        }
++
++        static List<GhWorkflowInput> ParseInputs(object raw)
++        {
++            var result = new List<GhWorkflowInput>();
++            if (raw == null)
++                return result;
++
++            var text = raw as string;
++            if (text != null)
++            {
++                if (!string.IsNullOrEmpty(text))
++                    result.Add(new GhWorkflowInput(text, string.Empty, string.Empty));
++                return result;
++            }
++
++            var single = raw as Dictionary<string, object>;
++            if (single != null)
++            {
++                var singleName = GetString(single, "name");
++                if (!string.IsNullOrEmpty(singleName))
++                {
++                    result.Add(new GhWorkflowInput(
++                        singleName,
++                        GetString(single, "description"),
++                        GetString(single, "default")));
++                }
++
++                return result;
++            }
++
++            var array = AsArray(raw);
++            if (array == null)
++                return result;
++
++            for (var i = 0; i < array.Length; i++)
++            {
++                var itemText = array[i] as string;
++                if (itemText != null)
++                {
++                    if (!string.IsNullOrEmpty(itemText))
++                        result.Add(new GhWorkflowInput(itemText, string.Empty, string.Empty));
++                    continue;
++                }
++
++                var item = array[i] as Dictionary<string, object>;
++                if (item == null)
++                    continue;
++
++                var name = GetString(item, "name");
++                if (string.IsNullOrEmpty(name))
++                    continue;
++
++                result.Add(new GhWorkflowInput(
++                    name,
++                    GetString(item, "description"),
++                    GetString(item, "default")));
++            }
++
++            return result;
++        }
++
++        static List<string> ParseOutputs(object raw)
++        {
++            var result = new List<string>();
++            if (raw == null)
++                return result;
++
++            var text = raw as string;
++            if (text != null)
++            {
++                if (!string.IsNullOrEmpty(text))
++                    result.Add(text);
++                return result;
++            }
++
++            var single = raw as Dictionary<string, object>;
++            if (single != null)
++            {
++                var singleName = GetString(single, "name");
++                if (!string.IsNullOrEmpty(singleName))
++                    result.Add(singleName);
++                return result;
++            }
++
++            var array = AsArray(raw);
++            if (array == null)
++                return result;
++
++            for (var i = 0; i < array.Length; i++)
++            {
++                var itemText = array[i] as string;
++                if (itemText != null)
++                {
++                    if (!string.IsNullOrEmpty(itemText))
++                        result.Add(itemText);
++                    continue;
++                }
++
++                var item = array[i] as Dictionary<string, object>;
++                if (item == null)
++                    continue;
++
++                var name = GetString(item, "name");
++                if (!string.IsNullOrEmpty(name))
++                    result.Add(name);
++            }
++
++            return result;
++        }
++
++        static object[] AsArray(object raw)
++        {
++            var array = raw as object[];
++            if (array != null)
++                return array;
++
++            var enumerable = raw as System.Collections.IEnumerable;
++            if (enumerable == null || raw is string || raw is System.Collections.IDictionary)
++                return null;
++
++            var list = new List<object>();
++            foreach (var item in enumerable)
++                list.Add(item);
++
++            return list.ToArray();
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowInfo.cs b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowInfo.cs
+new file mode 100644
+index 0000000..9b08e5c
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowInfo.cs
+@@ -0,0 +1,121 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>工作流 metadata 声明的输入。</summary>
++    public sealed class GhWorkflowInput
++    {
++        public GhWorkflowInput(string name, string description, string defaultValue)
++        {
++            Name = name ?? string.Empty;
++            Description = description ?? string.Empty;
++            DefaultValue = defaultValue ?? string.Empty;
++        }
++
++        public string Name { get; }
++
++        public string Description { get; }
++
++        public string DefaultValue { get; }
++    }
++
++    /// <summary>一个 .ghx 工作流及其可选 workflow.json 元数据。</summary>
++    public sealed class GhWorkflowInfo
++    {
++        public GhWorkflowInfo(
++            string name,
++            string description,
++            string author,
++            string ghxPath,
++            string metadataPath,
++            IEnumerable<GhWorkflowInput> inputs,
++            IEnumerable<string> outputs)
++        {
++            Name = name ?? string.Empty;
++            Description = description ?? string.Empty;
++            Author = author ?? string.Empty;
++            GhxPath = ghxPath ?? string.Empty;
++            MetadataPath = metadataPath ?? string.Empty;
++
++            var inputList = new List<GhWorkflowInput>();
++            if (inputs != null)
++            {
++                foreach (var input in inputs)
++                {
++                    if (input != null && !string.IsNullOrEmpty(input.Name))
++                        inputList.Add(input);
++                }
++            }
++
++            Inputs = inputList;
++
++            var outputList = new List<string>();
++            if (outputs != null)
++            {
++                foreach (var output in outputs)
++                {
++                    if (!string.IsNullOrEmpty(output))
++                        outputList.Add(output);
++                }
++            }
++
++            Outputs = outputList;
++        }
++
++        public string Name { get; }
++
++        public string Description { get; }
++
++        public string Author { get; }
++
++        public string GhxPath { get; }
++
++        public string MetadataPath { get; }
++
++        public bool HasMetadata
++        {
++            get { return !string.IsNullOrEmpty(MetadataPath); }
++        }
++
++        public IReadOnlyList<GhWorkflowInput> Inputs { get; }
++
++        public IReadOnlyList<string> Outputs { get; }
++
++        public string DisplayName
++        {
++            get
++            {
++                if (!string.IsNullOrEmpty(Name))
++                    return Name;
++
++                return Path.GetFileNameWithoutExtension(GhxPath);
++            }
++        }
++
++        public override string ToString()
++        {
++            return DisplayName;
++        }
++    }
++
++    /// <summary>目录扫描结果。</summary>
++    public sealed class GhWorkflowScanResult
++    {
++        public GhWorkflowScanResult(string directory)
++        {
++            Directory = directory ?? string.Empty;
++            Workflows = new List<GhWorkflowInfo>();
++            Warnings = new List<string>();
++        }
++
++        public string Directory { get; }
++
++        public bool DirectoryExists { get; set; }
++
++        public List<GhWorkflowInfo> Workflows { get; private set; }
++
++        public List<string> Warnings { get; private set; }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowRunner.cs b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowRunner.cs
+new file mode 100644
+index 0000000..2d345fe
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowRunner.cs
+@@ -0,0 +1,155 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Text;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>一次工作流运行的结果。</summary>
++    public sealed class GhWorkflowRunResult
++    {
++        public GhWorkflowRunResult(GhWorkflowInfo workflow)
++        {
++            Workflow = workflow;
++            Inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
++            Log = new List<string>();
++        }
++
++        public GhWorkflowInfo Workflow { get; }
++
++        public bool Success { get; set; }
++
++        public string Message { get; set; }
++
++        public bool Bake { get; set; }
++
++        public GhRunResult Run { get; set; }
++
++        public Exception Error { get; set; }
++
++        public Dictionary<string, string> Inputs { get; private set; }
++
++        public List<string> Log { get; private set; }
++
++        public string ToReport()
++        {
++            var builder = new StringBuilder();
++            builder.AppendLine("Rhino.Inside easyBIM — GH 工作流");
++            builder.AppendLine("工作流: " + (Workflow == null ? "未选择" : Workflow.DisplayName));
++            builder.AppendLine("定义: " + (Workflow == null ? "未指定" : Workflow.GhxPath));
++            builder.AppendLine("Bake: " + (Bake ? "是" : "否"));
++
++            if (Inputs.Count > 0)
++            {
++                builder.AppendLine("输入:");
++                foreach (var pair in Inputs)
++                    builder.AppendLine("  " + pair.Key + " = " + pair.Value);
++            }
++
++            if (!string.IsNullOrEmpty(Message))
++                builder.AppendLine("说明: " + Message);
++
++            if (Log.Count > 0)
++            {
++                builder.AppendLine();
++                for (var i = 0; i < Log.Count; i++)
++                    builder.AppendLine("  - " + Log[i]);
++            }
++
++            if (Run != null)
++            {
++                builder.AppendLine();
++                builder.Append(Run.ToReport());
++            }
++            else if (Error != null)
++            {
++                builder.AppendLine();
++                builder.AppendLine("错误: " + Error);
++            }
++
++            return builder.ToString();
++        }
++    }
++
++    /// <summary>
++    /// 工作流执行器：把 metadata 输入转换为 GhRunRequest，复用 GhPlayer/GhEngine 执行。
++    /// 线程约束：必须在 Rhino UI 线程（STA）调用；WPF 窗口与 EasyBIM 命令天然满足。
++    /// </summary>
++    public static class GhWorkflowRunner
++    {
++        public static GhWorkflowRunResult Run(
++            GhWorkflowInfo workflow,
++            IDictionary<string, string> inputs,
++            bool bake)
++        {
++            var result = new GhWorkflowRunResult(workflow);
++            result.Bake = bake;
++
++            try
++            {
++                if (workflow == null)
++                    throw new ArgumentNullException("workflow");
++
++                if (string.IsNullOrEmpty(workflow.GhxPath))
++                    throw new ArgumentException("工作流没有 .ghx 路径。", "workflow");
++
++                if (!File.Exists(workflow.GhxPath))
++                {
++                    throw new FileNotFoundException(
++                        "找不到工作流定义：" + workflow.GhxPath +
++                        "。请检查文件是否被移动，或刷新工作流列表。",
++                        workflow.GhxPath);
++                }
++
++                var request = new GhRunRequest
++                {
++                    GhxPath = workflow.GhxPath,
++                    Bake = bake
++                };
++
++                if (workflow.Outputs.Count > 0)
++                    request.OutputNickNames.AddRange(workflow.Outputs);
++
++                if (inputs != null)
++                {
++                    foreach (var pair in inputs)
++                    {
++                        if (string.IsNullOrEmpty(pair.Key))
++                            continue;
++
++                        // 输入统一按字符串注入；数字滑杆由 GhEngine 内部转换为 decimal，
++                        // 文本参数保持原样，避免 "001" 之类被数值化。
++                        request.Inputs[pair.Key] = pair.Value ?? string.Empty;
++                        result.Inputs[pair.Key] = pair.Value ?? string.Empty;
++                    }
++                }
++
++                result.Log.Add("工作流定义已就绪，开始 headless 运行。");
++                result.Run = GhPlayer.Run(request);
++                result.Success = result.Run.Success;
++                result.Message = result.Run.Message;
++
++                // GH Player 以“有几何或 Bake”为成功；工作流可能只做 EasyBIM 写回，
++                // 这时有输出参数、无 RuntimeError 也应视为求解成功。
++                if (!result.Success &&
++                    result.Run.RuntimeErrors.Count == 0 &&
++                    result.Run.OutputParamCount > 0)
++                {
++                    result.Success = true;
++                    result.Message = "工作流求解完成；没有可 Bake 的 Rhino 几何（若工作流只做 EasyBIM 写回，这是预期结果）。";
++                }
++
++                if (!result.Success && string.IsNullOrEmpty(result.Message))
++                    result.Message = "工作流运行失败，详见运行报告。";
++            }
++            catch (Exception exception)
++            {
++                result.Success = false;
++                result.Error = exception;
++                result.Message = "工作流运行失败：" + exception.Message;
++            }
++
++            return result;
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowSampleBuilder.cs b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowSampleBuilder.cs
+new file mode 100644
+index 0000000..58dba31
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.Grasshopper/Workflows/GhWorkflowSampleBuilder.cs
+@@ -0,0 +1,231 @@
++using System;
++using System.Collections.Generic;
++using System.Drawing;
++using System.IO;
++using Grasshopper;
++using Grasshopper.Kernel;
++using Grasshopper.Kernel.Parameters;
++using Grasshopper.Kernel.Special;
++using Grasshopper.Kernel.Types;
++
++namespace EasyBim.RhinoInside.Grasshopper
++{
++    /// <summary>
++    /// 用 GH 自身 API 生成「墙面面积写参数」示例工作流。
++    /// 需要 EasyBIM .gha 已安装到 Grasshopper Libraries（或已被 GH 加载），否则会给出可操作错误。
++    /// 只能在 Windows + Rhino 内运行；Linux 只保证编译。
++    /// </summary>
++    public static class GhWorkflowSampleBuilder
++    {
++        public const string WorkflowFolderName = "wall-area-parameter";
++        public const string WorkflowFileName = "wall-area-parameter.ghx";
++
++        const string DocumentGuid = "f6385fd5-aed6-4bc3-a2b7-10fc86ca751d";
++        const string QueryGuid = "1333d676-e2ea-4927-8a3d-0f1b49b0b052";
++        const string GeometryGuid = "65b4b494-c391-4229-bc1f-bdc574004553";
++        const string SetParameterGuid = "f18c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
++
++        public static string BuildWallAreaWorkflow(string ghxPath)
++        {
++            if (string.IsNullOrEmpty(ghxPath))
++                throw new ArgumentException("必须提供输出 .ghx 路径。", "ghxPath");
++
++            var directory = Path.GetDirectoryName(ghxPath);
++            if (!string.IsNullOrEmpty(directory))
++                Directory.CreateDirectory(directory);
++
++            var initResult = new GhRunResult();
++            GhEngine.EnsureInitialized(new GhRunRequest { LoadExternalLibraries = true }, initResult);
++
++            var document = new GH_Document { Enabled = false };
++
++            var documentComponent = CreateEasyBimComponent(
++                document, "EasyBIM Document", DocumentGuid, 40, 80);
++            var query = CreateEasyBimComponent(
++                document, "EasyBIM Query Elements", QueryGuid, 300, 80);
++            var geometry = CreateEasyBimComponent(
++                document, "EasyBIM Element Geometry", GeometryGuid, 560, 80);
++            var setParameter = CreateEasyBimComponent(
++                document, "EasyBIM Set Parameter", SetParameterGuid, 1120, 80);
++
++            var area = CreateStandardComponent(document, "Area", 820, 80);
++            var format = CreateStandardComponent(document, "Format", 980, 80);
++
++            var category = CreateStringInput(document, "WallCategory", "墙", "墙体类别名", 40, 260);
++
++            var countPanel = new GH_Panel { NickName = "Count" };
++            countPanel.CreateAttributes();
++            countPanel.Attributes.Pivot = new PointF(560, 300);
++            document.AddObject(countPanel, false, document.Objects.Count);
++
++            Connect(documentComponent, "Document", query, "Document");
++            Connect(documentComponent, "Document", geometry, "Document");
++            Connect(documentComponent, "Document", setParameter, "Document");
++
++            Connect(category, query, "Category");
++            Connect(query, "Elements", geometry, "Element");
++            Connect(query, "Elements", setParameter, "Element");
++
++            Connect(geometry, "Brep", area, "Geometry");
++            Connect(area, "Area", format, "Values");
++            Connect(format, "Result", setParameter, "Value");
++
++            countPanel.AddSource(Output(query, "Count"));
++
++            SetPersistentString(Input(setParameter, "Key"), "GH_Area");
++            SetPersistentString(Input(format, "Format"), "{0:F2}");
++
++            var io = new GH_DocumentIO(document);
++            if (!io.SaveQuiet(ghxPath))
++                throw new InvalidOperationException("保存工作流 .ghx 失败：" + ghxPath);
++
++            return "已生成工作流：" + ghxPath + Environment.NewLine +
++                   "组件 " + document.Objects.Count + " 个；" +
++                   "请把同目录 workflow.json 与 .ghx 放入 EasyBIM 工作流目录。" + Environment.NewLine +
++                   "GH 初始化步骤：" + string.Join(" / ", initResult.Steps.ToArray());
++        }
++
++        static IGH_Component CreateEasyBimComponent(
++            GH_Document document,
++            string name,
++            string guid,
++            float x,
++            float y)
++        {
++            var proxy = Instances.ComponentServer.FindObjectByName(name, true, true);
++            if (proxy == null)
++            {
++                throw new InvalidOperationException(
++                    "未找到 Grasshopper 组件“" + name + "”（GUID " + guid + "）。" +
++                    "请先把 EasyBim.RhinoInside.Grasshopper.EasyBim.gha 及其依赖放入 " +
++                    "Grasshopper Libraries 目录，重启 Rhino 后再运行本命令。");
++            }
++
++            if (proxy.Type != null &&
++                proxy.Type.Name.IndexOf("Proxy", StringComparison.OrdinalIgnoreCase) >= 0)
++            {
++                throw new InvalidOperationException(
++                    "组件“" + name + "”当前是 proxy，说明 EasyBIM .gha 未正确加载。请检查 Libraries 目录与依赖 DLL。");
++            }
++
++            var component = proxy.CreateInstance() as IGH_Component;
++            if (component == null)
++                throw new InvalidOperationException("无法创建组件实例：" + name);
++
++            component.CreateAttributes();
++            component.Attributes.Pivot = new PointF(x, y);
++            document.AddObject(component, false, document.Objects.Count);
++            return component;
++        }
++
++        static IGH_Component CreateStandardComponent(
++            GH_Document document,
++            string name,
++            float x,
++            float y)
++        {
++            var proxy = Instances.ComponentServer.FindObjectByName(name, true, true);
++            if (proxy == null)
++            {
++                throw new InvalidOperationException(
++                    "未找到 Grasshopper 标准组件“" + name + "”。请确认 Rhino 自带 GH 组件库已加载。");
++            }
++
++            var component = proxy.CreateInstance() as IGH_Component;
++            if (component == null)
++                throw new InvalidOperationException("无法创建标准组件：" + name);
++
++            component.CreateAttributes();
++            component.Attributes.Pivot = new PointF(x, y);
++            document.AddObject(component, false, document.Objects.Count);
++            return component;
++        }
++
++        static Param_String CreateStringInput(
++            GH_Document document,
++            string name,
++            string value,
++            string description,
++            float x,
++            float y)
++        {
++            var parameter = new Param_String
++            {
++                Name = name,
++                NickName = name,
++                Description = description
++            };
++
++            parameter.CreateAttributes();
++            parameter.SetPersistentData(new GH_String(value));
++            parameter.Attributes.Pivot = new PointF(x, y);
++            document.AddObject(parameter, false, document.Objects.Count);
++            return parameter;
++        }
++
++        static void Connect(IGH_Component source, string outputName, IGH_Component target, string inputName)
++        {
++            Input(target, inputName).AddSource(Output(source, outputName));
++        }
++
++        static void Connect(IGH_Param source, IGH_Component target, string inputName)
++        {
++            Input(target, inputName).AddSource(source);
++        }
++
++        static IGH_Param Input(IGH_Component component, params string[] names)
++        {
++            return FindParam(component.Params.Input, component.Name, "输入", names);
++        }
++
++        static IGH_Param Output(IGH_Component component, params string[] names)
++        {
++            return FindParam(component.Params.Output, component.Name, "输出", names);
++        }
++
++        static IGH_Param FindParam(
++            IList<IGH_Param> parameters,
++            string componentName,
++            string kind,
++            string[] names)
++        {
++            for (var i = 0; i < parameters.Count; i++)
++            {
++                var parameter = parameters[i];
++                for (var n = 0; n < names.Length; n++)
++                {
++                    if (NameEquals(parameter.Name, names[n]) ||
++                        NameEquals(parameter.NickName, names[n]))
++                    {
++                        return parameter;
++                    }
++                }
++            }
++
++            var actual = new List<string>();
++            for (var i = 0; i < parameters.Count; i++)
++                actual.Add(parameters[i].NickName);
++
++            throw new InvalidOperationException(
++                "组件“" + componentName + "”缺少" + kind + " " + string.Join("/", names) +
++                "；实际" + kind + "：" + string.Join(", ", actual.ToArray()));
++        }
++
++        static void SetPersistentString(IGH_Param parameter, string value)
++        {
++            var persistent = parameter as GH_PersistentParam<GH_String>;
++            if (persistent == null)
++            {
++                throw new InvalidOperationException(
++                    "参数“" + parameter.NickName + "”不是文本持久参数，无法写入 " + value + "。");
++            }
++
++            persistent.SetPersistentData(new GH_String(value));
++        }
++
++        static bool NameEquals(string value, string name)
++        {
++            return string.Equals(value, name, StringComparison.OrdinalIgnoreCase);
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.RhinoPlugin/BuildWallAreaWorkflowRhinoCommand.cs b/src/EasyBim.RhinoInside.RhinoPlugin/BuildWallAreaWorkflowRhinoCommand.cs
+new file mode 100644
+index 0000000..ed529a2
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.RhinoPlugin/BuildWallAreaWorkflowRhinoCommand.cs
+@@ -0,0 +1,50 @@
++using System;
++using System.IO;
++using EasyBim.RhinoInside.Grasshopper;
++using Rhino;
++using Rhino.Commands;
++using Rhino.Input;
++
++namespace EasyBim.RhinoInside.RhinoPlugin
++{
++    /// <summary>
++    /// 生成示例工作流 .ghx。需要 EasyBIM .gha 已安装到 Grasshopper Libraries。
++    /// 供 samples/gh/workflows/wall-area-parameter/build-workflow.ps1 在 Windows 上调用。
++    /// </summary>
++    public sealed class BuildWallAreaWorkflowRhinoCommand : Command
++    {
++        public override string EnglishName
++        {
++            get { return "EasyBimBuildWallAreaWorkflow"; }
++        }
++
++        protected override Result RunCommand(RhinoDoc doc, RunMode mode)
++        {
++            var path = Path.Combine(
++                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
++                GhWorkflowSampleBuilder.WorkflowFileName);
++
++            var result = RhinoGet.GetString("输出 .ghx 路径", false, ref path);
++            if (result != Result.Success)
++                return result;
++
++            path = (path ?? string.Empty).Trim().Trim('"');
++            if (string.IsNullOrEmpty(path))
++            {
++                RhinoApp.WriteLine("未提供 .ghx 输出路径。");
++                return Result.Cancel;
++            }
++
++            try
++            {
++                RhinoApp.WriteLine(GhWorkflowSampleBuilder.BuildWallAreaWorkflow(path));
++                return Result.Success;
++            }
++            catch (Exception exception)
++            {
++                RhinoApp.WriteLine("生成工作流失败：" + exception.Message);
++                return Result.Failure;
++            }
++        }
++    }
++}
+-- 
+2.47.3
+
