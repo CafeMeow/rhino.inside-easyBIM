@@ -27,6 +27,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grassho
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.ReflectionDump", "tools\EasyBim.ReflectionDump\EasyBim.ReflectionDump.csproj", "{967C7DB5-C57E-4659-90B8-C8279C2848A8}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.GhEditor", "src\EasyBim.RhinoInside.GhEditor\EasyBim.RhinoInside.GhEditor.csproj", "{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -81,6 +83,10 @@ Global
 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Debug|x64.Build.0 = Debug|Any CPU
 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.ActiveCfg = Release|Any CPU
 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.Build.0 = Release|Any CPU
+		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Debug|x64.ActiveCfg = Debug|x64
+		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Debug|x64.Build.0 = Debug|x64
+		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Release|x64.ActiveCfg = Release|x64
+		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
