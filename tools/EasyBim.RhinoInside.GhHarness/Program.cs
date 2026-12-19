@@ -32,6 +32,12 @@ namespace EasyBim.RhinoInside.GhHarness
                 // 某些终端不支持切换编码，忽略。
             }
 
+            if (Array.IndexOf(args, "--batch4-smoke") >= 0)
+            {
+                // 不启动 Rhino：验证 Batch 4 的过滤/Schema/工程量/导出/批量写回与工作流清单。
+                return Batch4Smoke.Run(args);
+            }
+
             if (Array.IndexOf(args, "--context-smoke") >= 0)
             {
                 // 不启动 Rhino：验证视图/标高/轴网/类别/类型/选择集的 Stub 路径。

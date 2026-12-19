@@ -16,7 +16,7 @@
 | 1 | Ribbon 入口 | `Rhino.Inside` 选项卡 | 已完成 | `src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs`；M0 真机记录 `docs/M0-手动验证.md` | 合并后新增的 3 个按钮（GH 定义 / GH 工作流 / 视口）未做真机回归 |
 | 2 | 可停靠视口 | RIR 的 Rhino 视口宿主 | 部分完成 | `src/EasyBim.RhinoInside.Viewport/`、`docs/视口面板-spike.md` | 当前是 spike 工具窗 + 可停靠 `UserControl`，未做成 EasyBIM 原生 dock panel；真机交互/重复开关未验证 |
 | 3 | GH Player（headless 运行 `.ghx`） | RIR 的 GH 定义驱动 | 部分完成 | `src/EasyBim.RhinoInside.Grasshopper/GhPlayer.cs`、`GhEngine.cs`、`docs/GH-Player-验证.md` | 加载/求解/Bake 的 Windows 运行时未验证 |
-| 4 | GH 电池（20 个 EasyBIM 组件） | RIR 的 Revit 电池集 | 部分完成 | `src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/`、`docs/GH-EasyBIM-Components.md` | 真实网关未实现，只有 Stub 内存网关；签名仍有 `[待确认]` |
+| 4 | GH 电池（28 个 EasyBIM 组件） | RIR 的 Revit 电池集 | 部分完成 | `src/EasyBim.RhinoInside.Grasshopper.EasyBim/Components/`、`docs/GH-EasyBIM-Components.md` | 真实网关未实现，只有 Stub 内存网关；签名仍有 `[待确认]` |
 | 5 | GH 工作流入口 | RIR 的工作流/脚本入口 | 部分完成 | `src/EasyBim.RhinoInside.Grasshopper/Workflows/`、`docs/GH-Workflow.md` | 目录/输入/运行链路代码完成；Windows 真机未跑通，真实写回依赖网关 |
 | 6 | 元素查询 | RIR 的 Query Elements / 选择 | 部分完成 | `EasyBimQueryElementsComponent`、`IEasyBimGateway.QueryElements` | 仅 Stub 数据；真实 EasyBIM 查询待网关落地 |
 | 7 | 几何 | RIR 的 Element Geometry | 部分完成 | `EasyBimElementGeometryComponent`、`EasyBimGeometryConverter` | 几何转换有 Stub 用例；真实构件几何覆盖面待验证 |
@@ -39,7 +39,7 @@ src/EasyBim.RhinoInside.Core/              Rhino.Inside 启动、RhinoUiThread�
 src/EasyBim.RhinoInside.Contracts/         不可变 DTO + IEasyBimGateway（无宿主引用）
 src/EasyBim.RhinoInside.Interop/           StubEasyBimGateway（内存）+ EbapiEasyBimGateway（骨架）
 src/EasyBim.RhinoInside.Grasshopper/       GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
-src/EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 GH 电池（.gha）
+src/EasyBim.RhinoInside.Grasshopper.EasyBim/  28 个 GH 电池（.gha）
 src/EasyBim.RhinoInside.Viewport/          RhinoView.Handle + HwndHost 视口面板
 src/EasyBim.RhinoInside.Commands/          EasyBIM IExternalCommand（M0 / GH 定义 / GH 工作流 / 视口）
 src/EasyBim.RhinoInside.Addin/             Ribbon + 命令程序集加载

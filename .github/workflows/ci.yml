@@ -100,6 +100,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "write-smoke 失败，退出码 $LASTEXITCODE" }
           & $exe --context-smoke
           if ($LASTEXITCODE -ne 0) { throw "context-smoke 失败，退出码 $LASTEXITCODE" }
+          & $exe --batch4-smoke "samples/gh/workflows"
+          if ($LASTEXITCODE -ne 0) { throw "batch4-smoke 失败，退出码 $LASTEXITCODE" }
 
       - name: Upload build output
         uses: actions/upload-artifact@v4

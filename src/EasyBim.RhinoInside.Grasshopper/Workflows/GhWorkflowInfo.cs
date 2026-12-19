@@ -32,10 +32,24 @@ namespace EasyBim.RhinoInside.Grasshopper
             string metadataPath,
             IEnumerable<GhWorkflowInput> inputs,
             IEnumerable<string> outputs)
+            : this(name, description, author, string.Empty, ghxPath, metadataPath, inputs, outputs)
+        {
+        }
+
+        public GhWorkflowInfo(
+            string name,
+            string description,
+            string author,
+            string version,
+            string ghxPath,
+            string metadataPath,
+            IEnumerable<GhWorkflowInput> inputs,
+            IEnumerable<string> outputs)
         {
             Name = name ?? string.Empty;
             Description = description ?? string.Empty;
             Author = author ?? string.Empty;
+            Version = version ?? string.Empty;
             GhxPath = ghxPath ?? string.Empty;
             MetadataPath = metadataPath ?? string.Empty;
 
@@ -70,6 +84,9 @@ namespace EasyBim.RhinoInside.Grasshopper
 
         public string Author { get; }
 
+        /// <summary>workflow.json 中的 version；缺省为空字符串。</summary>
+        public string Version { get; }
+
         public string GhxPath { get; }
 
         public string MetadataPath { get; }
@@ -87,10 +104,11 @@ namespace EasyBim.RhinoInside.Grasshopper
         {
             get
             {
-                if (!string.IsNullOrEmpty(Name))
-                    return Name;
+                var name = !string.IsNullOrEmpty(Name)
+                    ? Name
+                    : Path.GetFileNameWithoutExtension(GhxPath);
 
-                return Path.GetFileNameWithoutExtension(GhxPath);
+                return string.IsNullOrEmpty(Version) ? name : name + " v" + Version;
             }
         }
 

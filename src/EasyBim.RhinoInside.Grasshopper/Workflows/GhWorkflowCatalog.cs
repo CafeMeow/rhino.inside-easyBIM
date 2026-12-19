@@ -2,14 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Web.Script.Serialization;
 
 namespace EasyBim.RhinoInside.Grasshopper
 {
     /// <summary>
     /// 扫描 %LOCALAPPDATA%\RhinoInsideEasyBIM\Workflows 下的 *.ghx。
     /// 目录可由 EASYBIM_WORKFLOW_DIR 或调用参数覆盖。
-    /// 每个工作流可选同目录的 workflow.json；没有元数据也照常列出 .ghx。
+    /// 每个工作流可选同目录的 workflow.json（含 version）；没有元数据也照常列出 .ghx。
+    /// JSON 解析使用 WorkflowJson（不依赖 System.Web.Extensions），便于在 harness / net8 驱动中验证。
     /// </summary>
     public static class GhWorkflowCatalog
     {
@@ -89,6 +89,7 @@ namespace EasyBim.RhinoInside.Grasshopper
             var name = baseName;
             var description = string.Empty;
             var author = string.Empty;
+            var version = string.Empty;
             var inputs = new List<GhWorkflowInput>();
             var outputs = new List<string>();
 
@@ -96,15 +97,15 @@ namespace EasyBim.RhinoInside.Grasshopper
             {
                 try
                 {
-                    var serializer = new JavaScriptSerializer();
-                    var root = serializer.Deserialize<Dictionary<string, object>>(
-                        File.ReadAllText(metadataPath));
+                    var root = WorkflowJson.Parse(File.ReadAllText(metadataPath))
+                               as Dictionary<string, object>;
 
                     if (root != null)
                     {
                         name = Fallback(GetString(root, "name"), name);
                         description = GetString(root, "description");
                         author = GetString(root, "author");
+                        version = GetString(root, "version");
                         inputs = ParseInputs(GetValue(root, "inputs"));
                         outputs = ParseOutputs(GetValue(root, "outputs"));
                     }
@@ -116,6 +117,11 @@ namespace EasyBim.RhinoInside.Grasshopper
                         "（" + exception.Message + "）");
                     metadataPath = string.Empty;
                     name = baseName;
+                    description = string.Empty;
+                    author = string.Empty;
+                    version = string.Empty;
+                    inputs = new List<GhWorkflowInput>();
+                    outputs = new List<string>();
                 }
             }
 
@@ -123,6 +129,7 @@ namespace EasyBim.RhinoInside.Grasshopper
                 name,
                 description,
                 author,
+                version,
                 ghxPath,
                 metadataPath,
                 inputs,
