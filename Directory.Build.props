@@ -4,17 +4,19 @@
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <!-- sln 只声明 Debug|x64 / Release|x64；项目必须显式声明 x64 平台，否则 VS 配置管理器回退 Any CPU、顶部报“不正确的配置映射”，F5 调试目标与项目引用构建顺序也会异常。 -->
+    <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>7.3</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+
+    <!-- Rhino 版本矩阵：默认 Rhino 8，传 -p:RhinoVersion=7 可切到 Rhino 7 单腿。必须在 OutputPath 之前赋值，否则 $(RhinoVersion) 为空、输出目录退化为 bin\$(Configuration)\R\。 -->
+    <RhinoVersion Condition="'$(RhinoVersion)' == ''">8</RhinoVersion>
     <!-- 按 Rhino 版本分目录，避免 Rhino 7/8 的 resolver 程序集（RhinoInside.dll / Rhino.Inside.dll）互相覆盖。 -->
     <OutputPath>$(RepoRoot)bin\$(Configuration)\R$(RhinoVersion)\</OutputPath>
-
-    <!-- Rhino 版本矩阵：默认 Rhino 8，传 -p:RhinoVersion=7 可切到 Rhino 7 单腿。 -->
-    <RhinoVersion Condition="'$(RhinoVersion)' == ''">8</RhinoVersion>
 
     <!-- EasyBIM 安装目录（含 EBAPI.dll）。未指定时按官方示例的默认安装位置探测。 -->
     <EasyBimHome Condition="'$(EasyBimHome)' == ''">$(USERPROFILE)\AppData\Local\CSWADI EasyBIM</EasyBimHome>
