@@ -65,6 +65,9 @@ docs/
   视口面板-spike.md                           视口嵌入调研、代码结构、真机验证步骤与风险
   Windows-API-Dump.md                         反射导出工具用法与回填流程
   RIR-Feature-Map.md                          RIR 功能对照与差距
+  api-inventory.md                            M0.5 EasyBIM API 能力清单（EBC/PLT 条目、公开面普查、文档缺口）
+  api-integration-matrix.md                   M0.5 对接矩阵（方向/承载层/适配器/降级/里程碑/用例 + 待对齐项）
+  api-surface.csv                             3272 个 public 类型的逐条分诊结论（机读）
 ```
 
 ## 构建
@@ -164,6 +167,8 @@ GH 编辑器：见 [GH 编辑器 spike](docs/GH-Editor-Spike.md)。Ribbon「GH �
 7. **GH 编辑器与 headless 互斥**：同一进程先跑 headless 工作流再开编辑器可能不完整；约定先开编辑器再跑 headless，详见 [GH 编辑器 spike](docs/GH-Editor-Spike.md) 第 6 节。
 8. **Batch 5/6 只有契约**：创建/文档、事件/同步未实现，`docs/api-batch5-6-contract.md` 的 `[待确认]` 项需 API dump 后回填。
 9. **未开始**：双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
+
+EasyBIM API 的能力边界、优先级与对接方式见 M0.5 交付物：[API 能力清单](docs/api-inventory.md) 与 [对接矩阵](docs/api-integration-matrix.md)。
 
 ## 许可与参考
 
