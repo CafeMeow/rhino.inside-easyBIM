@@ -1,0 +1,1588 @@
+From 20698f1ca3c09ef163dd4a034d714d90f3a09a23 Mon Sep 17 00:00:00 2001
+From: Rhino Plugin Engineer <rhino.plugin@local>
+Date: Sat, 19 Dec 2026 23:44:59 +0800
+Subject: [PATCH] =?UTF-8?q?feat(gheditor):=20=E6=96=B0=E5=A2=9E=20GH=20?=
+ =?UTF-8?q?=E7=BC=96=E8=BE=91=E5=99=A8=E5=B5=8C=E5=85=A5=20spike=EF=BC=88W?=
+ =?UTF-8?q?indowsFormsHost=20+=20GH=5FDocumentEditor=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 新增独立项目 EasyBim.RhinoInside.GhEditor（net48，Grasshopper compile-only，不复制 DLL）
+- GhEditorCommand：Rhino.Inside 选项卡「GH 编辑器」按钮入口，编组到 Rhino UI 线程
+- GhEditorWindow：纯代码 WPF（工具栏 + WindowsFormsHost + 状态栏），非模态工具窗
+- GhEditorSession：按 策略1 直接构造 GH_DocumentEditor(TopLevel=false) 嵌入 →
+  策略2 LoadEditor 后重挂单例 → 策略3 独立窗口 的顺序尝试，失败原因写入状态栏与日志
+- 功能：打开/保存 .ghx、新建定义、NewSolution（记录耗时/SolutionState）、状态栏
+- 未改 EasyBim.RhinoInside.Grasshopper 与 GH 电池代码；Addin 只加一个按钮 + 命令程序集加载
+- 文档 docs/GH-Editor-Spike.md：调研结论、三种路径、Linux 四腿编译结果、Windows 验证清单、风险
+
+验证：Debug/Release × Rhino 8/7 四腿 0 error（仅 EBAPI stub 2 条预期警告）；
+bin 下无 Grasshopper.dll / GH_IO.dll / RhinoCommon.dll / EBAPI.dll。
+---
+ README.md                                     |   4 +-
+ RhinoInsideEasyBim.sln                        |   6 +
+ docs/GH-Editor-Spike.md                       | 217 ++++++++
+ docs/RIR-Feature-Map.md                       |   3 +-
+ scripts/deploy.ps1                            |   1 +
+ .../EasyBimPlugin.cs                          |  35 +-
+ .../EasyBim.RhinoInside.GhEditor.csproj       |  46 ++
+ .../GhEditorCommand.cs                        | 114 ++++
+ .../GhEditorSession.cs                        | 526 ++++++++++++++++++
+ .../GhEditorStatus.cs                         | 103 ++++
+ .../GhEditorWindow.cs                         | 352 ++++++++++++
+ 11 files changed, 1394 insertions(+), 13 deletions(-)
+ create mode 100644 docs/GH-Editor-Spike.md
+ create mode 100644 src/EasyBim.RhinoInside.GhEditor/EasyBim.RhinoInside.GhEditor.csproj
+ create mode 100644 src/EasyBim.RhinoInside.GhEditor/GhEditorCommand.cs
+ create mode 100644 src/EasyBim.RhinoInside.GhEditor/GhEditorSession.cs
+ create mode 100644 src/EasyBim.RhinoInside.GhEditor/GhEditorStatus.cs
+ create mode 100644 src/EasyBim.RhinoInside.GhEditor/GhEditorWindow.cs
+
+diff --git a/README.md b/README.md
+index f8a50b0..b4c55ed 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@
+ | GH 电池：20 个 EasyBIM 组件 | 组件与 Stub 网关完成，真实网关未接 | `.gha` 放入 GH `Libraries`，分类 `EasyBIM` |
+ | GH 工作流：目录 + 输入 + 运行 + 报告 | 代码完成，Windows 真机待验证 | Ribbon →「GH 工作流」 |
+ | 可停靠视口面板 | spike 完成（`RhinoView.Handle` + `HwndHost`），真机交互待验证 | Ribbon →「视口」→「Rhino 视口面板」 |
++| GH 编辑器嵌入 | spike 完成（`WindowsFormsHost` + `GH_DocumentEditor`，含独立窗口回退），四腿编译通过，真机嵌入待验证 | Ribbon →「GH 编辑器」 |
+ | EasyBIM API 反射导出 | 工具完成，四腿编译通过；真实导出需真机执行 | `scripts/dump-api.ps1`、`bin\<cfg>\tools\EasyBim.ReflectionDump.exe` |
+ | CI：四腿构建 + 产物校验 + stub smoke | 已配置（仅静态校验） | `.github/workflows/ci.yml` |
+ | Release：Release R8 打包 `.rhp` + `.gha` + 依赖 | 已配置 | `.github/workflows/release.yml` |
+@@ -33,6 +34,7 @@ src/
+   EasyBim.RhinoInside.Grasshopper/           GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
+   EasyBim.RhinoInside.Grasshopper.EasyBim/   20 个 EasyBIM GH 组件（.gha）
+   EasyBim.RhinoInside.Viewport/              Rhino 视口面板（HwndHost + SetParent）
++  EasyBim.RhinoInside.GhEditor/              GH 编辑器宿主（WindowsFormsHost + GH_DocumentEditor，spike）
+   EasyBim.RhinoInside.Commands/              EasyBIM IExternalCommand 命令
+   EasyBim.RhinoInside.Addin/                 EasyBIM IExternalApplication 入口 + Ribbon
+   EasyBim.RhinoInside.RhinoPlugin/           独立 .rhp 插件与验证命令
+@@ -141,7 +143,7 @@ GH 电池：见 [GH EasyBIM 组件](docs/GH-EasyBIM-Components.md)。典型连
+ 3. **Windows only**：Rhino 7/8 + EasyBIM + WPF + net48；Linux 仅编译与静态校验。
+ 4. **运行时未全面回归**：GH Player、GH 工作流、视口面板、合并后新增的 Ribbon 按钮均未在真机跑过完整清单。
+ 5. **GH 命令线程编组待确认**：「运行 GH 定义」「GH 工作流」两个命令沿用了合并前的写法，直接在 `Execute` 里创建 WPF 窗口/调用 GhPlayer；按 M0 真机结论 EasyBIM 在 MTA 线程调用命令，真机若报 STA/线程错误，需要像 M0 命令一样先经 `RhinoStaInvoker` 编组。
+-6. **未开始**：GH 编辑器嵌入、双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
++6. **未开始**：双向同步、材质/房间/图纸/族、MCP、`.yak`/`.rhi` 发布。
+ 
+ ## 许可与参考
+ 
+diff --git a/RhinoInsideEasyBim.sln b/RhinoInsideEasyBim.sln
+index 798d4ad..e3fc759 100644
+--- a/RhinoInsideEasyBim.sln
++++ b/RhinoInsideEasyBim.sln
+@@ -27,6 +27,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.Grassho
+ EndProject
+ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.ReflectionDump", "tools\EasyBim.ReflectionDump\EasyBim.ReflectionDump.csproj", "{967C7DB5-C57E-4659-90B8-C8279C2848A8}"
+ EndProject
++Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EasyBim.RhinoInside.GhEditor", "src\EasyBim.RhinoInside.GhEditor\EasyBim.RhinoInside.GhEditor.csproj", "{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}"
++EndProject
+ Global
+ 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+ 		Debug|x64 = Debug|x64
+@@ -81,6 +83,10 @@ Global
+ 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Debug|x64.Build.0 = Debug|Any CPU
+ 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.ActiveCfg = Release|Any CPU
+ 		{967C7DB5-C57E-4659-90B8-C8279C2848A8}.Release|x64.Build.0 = Release|Any CPU
++		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Debug|x64.ActiveCfg = Debug|x64
++		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Debug|x64.Build.0 = Debug|x64
++		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Release|x64.ActiveCfg = Release|x64
++		{3F9A2C61-8B4D-4F0E-9A7B-6C1D2E5F7A83}.Release|x64.Build.0 = Release|x64
+ 	EndGlobalSection
+ 	GlobalSection(SolutionProperties) = preSolution
+ 		HideSolutionNode = FALSE
+diff --git a/docs/GH-Editor-Spike.md b/docs/GH-Editor-Spike.md
+new file mode 100644
+index 0000000..4d817ba
+--- /dev/null
++++ b/docs/GH-Editor-Spike.md
+@@ -0,0 +1,217 @@
++# GH 编辑器嵌入 spike（feat/gh-editor-spike）
++
++目标：在 EasyBIM 内做一个最小可行入口——Ribbon 按钮「GH 编辑器」打开一个窗口，优先把
++`Grasshopper.GUI.GH_DocumentEditor` 以 `TopLevel = false` 嵌进 `WindowsFormsHost`，能打开/保存
++`.ghx`、能触发 `NewSolution`，并用状态栏给出模式与求解信息。**只验证可行性，不追求完整编辑体验。**
++
++> 状态：**Linux 上完成编译验证（Debug/Release × Rhino 8/7 四腿，0 error）；Windows + EasyBIM + Rhino 8
++> 的真机嵌入/交互验证待执行**，步骤见第 5 节。若真机嵌入失败，代码会自动回退到独立 Grasshopper 窗口，
++> 并把失败原因写进状态栏与日志（第 3 节）。
++
++## 1. 调研：三条候选路径
++
++调研依据：Grasshopper NuGet 包（`Grasshopper 7.0.20314.3001` / `8.0.23304.9001`）的程序集元数据、
++随包 XML 文档（`Grasshopper.xml`）与 Grasshopper 1 SDK 官方文档。
++
++| 类型 / 入口 | 事实 | 对嵌入的影响 |
++| --- | --- | --- |
++| `Grasshopper.GUI.GH_DocumentEditor` | `public class GH_DocumentEditor : System.Windows.Forms.Form`；只有 `public GH_DocumentEditor()` 无参构造（R7/R8 一致）；**没有公开的 `Document` 属性或带 `GH_Document` 的构造** | 是 WinForms `Form`，理论上可作为 `WindowsFormsHost` 的子控件；但文档绑定必须走 `ScriptAccess_*` 方法 |
++| `GH_DocumentEditor.ScriptAccess_*` | `IsDocument()`、`NewDocument()`、`OpenDocument(string)`、`SaveDocumentAs(string)`、`IsDocumentModified()` 均为 public | 打开/保存 `.ghx`、判断是否有文档都可直接复用 GH 自己的脚本接口，不必碰内部字段 |
++| `GH_DocumentEditor.Canvas` | 属性访问器是 **nonpublic**（设计器私有字段） | 拿文档要走 `Instances.ActiveCanvas.Document` 或 `Instances.DocumentServer` |
++| `Grasshopper.GUI.Canvas.GH_Canvas` | `public class GH_Canvas : System.Windows.Forms.Control`；`Document` 只读属性 public | Canvas 也是 WinForms 控件，但单独构造 Canvas 不包含菜单/状态栏，不如直接用 `GH_DocumentEditor` |
++| `Grasshopper.Instances` | `DocumentEditor`、`ActiveCanvas`、`DocumentServer`、`RunningHeadless` 均为 public；**`ActiveDocument` 只在 Rhino 8 的 Grasshopper 中存在** | 代码必须同时兼容 R7/R8：用 `ActiveCanvas.Document` + `DocumentServer` 兜底 |
++| `Grasshopper.Plugin.GH_RhinoScriptInterface` | `LoadEditor()`（只加载）、`ShowEditor()`、`HideEditor()`、`OpenDocument(string)`、`SaveDocumentAs(string)`、`RunHeadless()` | 官方文档路径是“先 LoadEditor 再 ShowEditor”；`RunHeadless()` 会关闭 UI 相关初始化，编辑器路线不能调用 |
++| `WindowsFormsHost` + `TopLevel = false` | `Form.TopLevel` 必须在窗口句柄创建前设置了才生效；`WindowsFormsHost.Child` 不接受顶层窗口 | 嵌入可行的前提是“编辑器实例创建后、显示前”完成 `TopLevel = false` |
++
++结论：
++
++- **首选**：`WindowsFormsHost` + 自建 `GH_DocumentEditor`（`TopLevel = false`、`FormBorderStyle = None`、`Dock = Fill`），
++  再用 `ScriptAccess_NewDocument()` 装一个空文档。
++- **次选**：走官方 `GH_RhinoScriptInterface.LoadEditor()` 初始化，再把 `Instances.DocumentEditor` 单例重挂为子控件
++  （只有在该实例尚未创建句柄时才成立）。
++- **兜底**：保留 Grasshopper 自己的顶层窗口（`ShowEditor()`），EasyBIM 窗口退化为“控制面板 + 状态栏”。
++
++## 2. 代码结构
++
++新增独立项目 `src/EasyBim.RhinoInside.GhEditor/`（net48 / x64，Grasshopper 仅 compile-only）：
++
++```text
++EasyBim.RhinoInside.GhEditor/
++  EasyBim.RhinoInside.GhEditor.csproj   net48；引用 Core / Grasshopper（加载器）；导入 RhinoApi.targets + GrasshopperSdk.targets
++  GhEditorCommand.cs                    EasyBIM IExternalCommand，命令字符串 EasyBim.RhinoInside.GhEditor.GhEditorCommand
++  GhEditorWindow.cs                     纯代码 WPF：工具栏 + WindowsFormsHost + 状态栏
++  GhEditorSession.cs                    GH 程序集加载、编辑器创建/挂接、打开保存、NewSolution、状态快照
++  GhEditorStatus.cs                     状态 DTO（不含 Grasshopper 类型）
++```
++
++改动点（尽量少，避免和 Batch 4 冲突）：
++
++- `src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs`：`M0 验证` 分组新增 **1 个按钮**「GH 编辑器」；
++  `OnProLoad` 额外加载 `EasyBim.RhinoInside.GhEditor.dll`（命令程序集注册，缺失只记日志）。
++- `RhinoInsideEasyBim.sln`：新增 **1 个项目**。
++- `scripts/deploy.ps1`：部署清单加 **1 个文件** `EasyBim.RhinoInside.GhEditor.dll`。
++- **未改** `EasyBim.RhinoInside.Grasshopper/`（GH 加载器、GhPlayer、GhEngine、工作流）与 GH 电池项目。
++
++### 2.1 三种挂接策略（按顺序尝试，失败即记录）
++
++`GhEditorSession.AttachCore()`：
++
++1. **策略 1**：`new GH_DocumentEditor()` → `TopLevel = false` → `FormBorderStyle = None` → `Dock = Fill`
++   → 加入宿主 `Panel` → `Show()` → `ScriptAccess_NewDocument()`（无文档时）。
++   在此之前会先触发 `Instances.ComponentServer` 初始化，并补一次 `LoadExternalFiles(false)`，
++   避免 Rhino 8 的外部 `.gha` 组件（Construct Box 等）变成 proxy。
++2. **策略 2**：`GH_RhinoScriptInterface.LoadEditor()` → 取 `Instances.DocumentEditor` → 隐藏后尝试重挂为子控件。
++3. **策略 3**：`LoadEditor()` + `ShowEditor()`，保留 GH 顶层窗口；EasyBIM 窗口显示回退原因。
++
++每一次失败都会写入日志分类 `GhEditor` / `GhEditor.EmbedNew` / `GhEditor.EmbedLoaded` / `GhEditor.Standalone`，
++状态栏第 1 行显示最终模式，回退时第 2 行给出策略 1/2 的失败原因。
++
++### 2.2 线程模型
++
++```text
++EasyBIM EBDB.CmdRun（MTA）
++  └─ GhEditorCommand.Execute
++       └─ RhinoUiThread.Invoke（进程内唯一专用 STA，RhinoCore 所在线程）
++            ├─ RhinoHost.Start(hostHandle)        复用/启动 RhinoCore（同一线程）
++            ├─ new GhEditorWindow(...)             WPF 窗口 + WindowsFormsHost（同一 STA）
++            └─ GhEditorSession.Create/Attach       Grasshopper 程序集加载 + GH_DocumentEditor
++```
++
++- Grasshopper 与 `GH_DocumentEditor` 必须在其宿主 RhinoCore 的线程上创建，因此窗口不放在 EasyBIM 主 WPF 线程，
++  而是放在 `RhinoUiThread`（与视口 spike 的“Rhino 侧对象只在 Rhino 线程”结论一致）。
++- 窗口非模态显示，命令立即返回；重复点击只 `Activate()` 已有窗口。
++- JIT 边界：所有直接出现 Grasshopper 类型的方法都标注 `[MethodImpl(MethodImplOptions.NoInlining)]`，
++  只在 `GrasshopperLoader.EnsureLoaded()` 成功后调用，避免程序集未就绪时提前解析类型。
++
++### 2.3 生命周期
++
++- 窗口关闭：`Detach()` 把编辑器从 `Panel.Controls` 移除并 `Hide()`，**不销毁** GH 单例；
++  再次打开复用同一实例。
++- `RhinoHost.Stopping`（RhinoCore 释放前，Rhino UI 线程）：先关闭 GH 编辑器窗口，再让 Rhino 正常退出。
++
++### 2.4 功能与状态栏
++
++| 控件 | 行为 |
++| --- | --- |
++| 打开 .ghx | `OpenFileDialog`（`*.ghx;*.gh`）→ `ScriptAccess_OpenDocument(path)` |
++| 保存 / 另存为 | 无路径时弹 `SaveFileDialog` → `ScriptAccess_SaveDocumentAs(path)` |
++| 新建定义 | `ScriptAccess_NewDocument()` |
++| NewSolution | `ActiveCanvas.Document.NewSolution(true)`，记录耗时与 `SolutionState` |
++| 状态栏 | 模式（嵌入/独立窗口）、GH 版本、当前文件、组件/参数数量、求解状态、是否修改、上次求解耗时、最后一条消息 |
++
++## 3. 回退判定（真机怎么确认走了哪条路）
++
++日志：`%LOCALAPPDATA%\RhinoInsideEasyBIM\logs\m0-yyyyMMdd.log`，分类 `GhEditor*`。
++
++- 嵌入成功：`GH 编辑器已嵌入 WindowsFormsHost（TopLevel=false）。` 或
++  `GH 编辑器已嵌入（复用 LoadEditor 创建的单例）。`
++- 回退：`已退回 Grasshopper 独立窗口；嵌入失败原因见状态栏。` + 两条 `策略 N ...失败：...` 记录。
++- 常见失败原因（代码里逐条记录异常类型与消息）：
++  - `TopLevel` 在句柄创建后不可修改 → `InvalidOperationException`；
++  - `WindowsFormsHost.Child` 拒绝顶层窗口 → `ArgumentException`；
++  - `GH_DocumentEditor` 构造时 GH 内核未初始化 → `NullReferenceException` / `TypeInitializationException`。
++
++## 4. Linux 构建结果（2026-12-19）
++
++环境：Linux + .NET SDK 8.0.428 + 本地 NuGet 缓存（`Grasshopper` / `RhinoCommon` / `Rhino.Inside`），
++EasyBIM 用 `build/EasyBim.Api.Stub` 占位。
++
++```bash
++for cfg in Debug Release; do
++  for rv in 8 7; do
++    dotnet build RhinoInsideEasyBim.sln -c $cfg -p:Platform=x64 -p:RhinoVersion=$rv --nologo
++  done
++done
++```
++
++结果：**四腿均 0 error**；仅剩 2 条预期警告（`Addin` / `Commands` 未找到真实 `EBAPI.dll`，使用 stub）。
++
++产物（`bin/<cfg>/R<rv>/`，四腿同构）：
++
++```text
++EasyBim.RhinoInside.GhEditor.dll   （新增）
++EasyBim.RhinoInside.Addin.dll
++EasyBim.RhinoInside.Commands.dll
++EasyBim.RhinoInside.Core.dll
++EasyBim.RhinoInside.Grasshopper.dll
++EasyBim.RhinoInside.Viewport.dll
++EasyBim.RhinoInside.RhinoPlugin.rhp
++Rhino.Inside.dll（R7 为 RhinoInside.dll）
++```
++
++校验：`bin/` 全树没有 `Grasshopper.dll`、`GH_IO.dll`、`RhinoCommon.dll`、`EBAPI.dll`、`Rhino.UI.dll`、`Eto*.dll`
++（Grasshopper 以 `IncludeAssets="compile"` + `PrivateAssets="all"` 引用，`Directory.Build.targets`
++的 `RemoveRhinoRuntimeAssemblies` 再兜底清理）。
++
++## 5. Windows 验证步骤（待执行）
++
++前置：Windows 10/11 x64、Rhino 8（基线 8.37.26307.15001）、EasyBIM 已安装、VS2022 或 .NET SDK 8。
++
++### 5.1 构建与部署
++
++```powershell
++$env:EasyBimHome = "D:\Program Files\CSWADI EasyBIM"   # 按本机实际路径
++.\scripts\build.ps1 -Configuration Debug -RhinoVersion 8
++# 构建日志不能出现 EBAPI stub 警告
++.\scripts\deploy.ps1 -EasyBimHome $env:EasyBimHome -IncludePdb -Apply
++```
++
++确认插件目录 `%EasyBimHome%\Plugins\RhinoInsideEasyBIM` 含 `EasyBim.RhinoInside.GhEditor.dll`。
++
++### 5.2 功能验证清单
++
++1. 重启 EasyBIM（建筑专业），`Rhino.Inside` 选项卡 → `M0 验证` 组出现「GH 编辑器」按钮。
++2. 点击按钮：窗口出现，状态栏先显示“正在加载 Grasshopper 程序集并创建编辑器 …”。
++3. 首次冷启动后状态栏第 1 行应为 `模式：嵌入 WindowsFormsHost（GH_DocumentEditor, TopLevel=false）`。
++   - 若显示 `模式：独立窗口（fallback）`，记录第 2 行回退原因与日志，**判为 fallback 通过、嵌入失败**。
++4. 嵌入成功时：窗口中间出现 GH 画布与 GH 自带菜单/状态栏；拖拽窗口边缘时画布跟随缩放，无严重闪烁/错位。
++5. 拖一个 `Number Slider` + `Construct Point` 到画布，点「NewSolution」：状态变 `Completed`，状态栏显示耗时，
++   Rhino 视口中出现 GH 预览（若预览被禁用则至少状态为 Completed）。
++6. 「保存」→ 选路径存成 `.ghx`；关闭窗口；重启 EasyBIM 或重开窗口 → 「打开 .ghx」能载入同一文件并显示组件。
++7. 中文路径 / 含空格路径各存一次、开一次。
++8. 连续开关窗口 5 次：第 2 次起应复用编辑器（日志 `复用已创建的 GH 编辑器`），不出现第二个 GH 窗口、不崩溃。
++9. 与既有功能共存：先开「GH 编辑器」再点「Brep 转 Mesh」→ M0 成功；再点「运行 GH 定义」→ 观察是否报
++   headless/线程错误（见风险 2）。
++10. 正常关闭 EasyBIM 主窗口：日志出现 `GH 编辑器` 摘挂与 `RhinoCore 已释放`，进程正常退出，无残留窗口。
++11. 异常路径：日志中不应出现未处理异常；`GhEditor.LoadExternalFiles` 若报错，记录但不影响编辑器可用性。
++
++### 5.3 判定标准
++
++- 嵌入模式：画布可见可交互（拖拽组件、连线、`NewSolution` 生效），窗口缩放正常；
++- 打开/保存 `.ghx` 往返一致，状态栏文件路径/对象数正确；
++- 关闭与 5 次重复开关不崩溃、不重复创建窗口；
++- 若嵌入不可行：fallback 独立窗口可用，且状态栏 + 日志完整记录原因（本 spike 允许）。
++
++## 6. 限制与风险
++
++1. **嵌入未经真机验证（最高风险）**：`GH_DocumentEditor` 只有无参构造、`Document` 绑定走 `ScriptAccess_*`，
++   且 `TopLevel = false` 必须在句柄创建前生效。若策略 1/2 都失败，只能用独立窗口；这是 spike 的已知边界。
++2. **headless 与编辑器互斥**：`RunHeadless()` 会关闭 GH 的 UI 初始化。若本进程先跑过「运行 GH 定义」/「GH 工作流」，
++   再打开编辑器，可能不完整或失败（代码会记录警告）。约定：**先开编辑器，再跑 headless 工作流**；反之需重启 EasyBIM。
++   同理，编辑器会话存在时再跑 headless 工作流也需要真机确认。
++3. **EasyBIM 命令程序集注册是假设**：按钮命令字符串指向 `EasyBim.RhinoInside.GhEditor.GhEditorCommand`，
++   由 `OnProLoad` 通过 `APIAssemblyManager.LoadCommandAssembly` 注册。若 EasyBIM 只索引首个命令程序集，
++   fallback 是把 `GhEditorCommand`（约 30 行）挪到 `EasyBim.RhinoInside.Commands` 项目，其余代码不动。
++4. **WinForms / WPF 空域（airspace）**：GH 编辑器是 WinForms 子窗口，WPF 的下拉/对话框可能被它遮挡；
++   GH 自己的浮动窗口（组件搜索、帮助、颜色选择器等）是顶层窗口，可能落到 EasyBIM 主窗口后面。
++   本 spike 只用 `OpenFileDialog`/`SaveFileDialog`（模态）规避。
++5. **GH 单例生命周期**：`Instances.DocumentEditor` 是进程单例，关闭窗口只摘挂不销毁；
++   若在别的路径里调用 `CloseForReal()`，后续重开会拿到已释放实例（本实现不调用）。
++6. **R7/R8 API 差异**：`Instances.ActiveDocument` 仅 Rhino 8 存在，代码改用 `ActiveCanvas.Document` +
++   `DocumentServer` 枚举，四腿编译通过，但 R7 真机仍未验证。
++7. **net48 + Rhino 8 的 GH_Canvas 已知问题**：社区报告过 .NET Framework 宿主里 GH 画布异常
++   （见参考 4），若真机复现，需要评估改 net8-windows 或改用独立窗口。
++8. **范围外**：GH 文档与当前 Rhino 文档的关联、Bake 策略、GH 电池面板/参数联动、多文档标签页、
++   `.gh` 二进制格式兼容、停靠面板（EasyBIM 尚无 dock 契约）均不在本 spike 内。
++9. **发布打包未改**：`.github/workflows/release.yml` 的打包清单尚未加入 `EasyBim.RhinoInside.GhEditor.dll`
++   （构建发布线负责，避免本 spike 与 Batch 4 冲突）；合并前需由构建发布角色补一行，否则 Release 包里没有该按钮的实现。
++
++## 7. 参考
++
++- Grasshopper 1 SDK `GH_DocumentEditor`：<https://developer.rhino3d.com/api/gh1/type/grasshopper.gui.gh-documenteditor/>
++- Grasshopper 1 SDK `GH_RhinoScriptInterface`：<https://developer.rhino3d.com/api/grasshopper/html/T_Grasshopper_Plugin_GH_RhinoScriptInterface.htm>
++- `GH_RhinoScriptInterface.OpenDocument`：<https://developer.rhino3d.com/api/grasshopper/html/M_Grasshopper_Plugin_GH_RhinoScriptInterface_OpenDocument.htm>
++- 社区：GH under .NET Framework not loading in Rhino 8（GH_Canvas exception）：<https://discourse.mcneel.com/t/gh-under-net-framework-not-loading-in-rhino8-gh-canvas-exception/188397>
++- 社区：Rhino.Inside 中打开 GH 文档与 `DocumentServer` 的关系：<https://discourse.mcneel.com/t/grashopper-document-open-inside-wpf-application/212254>
++- `WindowsFormsHost`（WPF ↔ WinForms 互操作）：<https://learn.microsoft.com/dotnet/api/system.windows.forms.integration.windowsformshost>
++- 本仓库既有结论：`docs/视口面板-spike.md`（Rhino 对象只在 Rhino UI 线程创建/使用）、`docs/GH-Player-验证.md`（GH 程序集加载顺序与线程约束）。
+diff --git a/docs/RIR-Feature-Map.md b/docs/RIR-Feature-Map.md
+index 204afa3..e22d147 100644
+--- a/docs/RIR-Feature-Map.md
++++ b/docs/RIR-Feature-Map.md
+@@ -26,7 +26,7 @@
+ | 11 | 视图 / 标高 / 轴网 / 类别 / 类型 | RIR 的 Views / Levels / Grids / Categories / Types | 部分完成 | `EasyBimViews/Levels/Grids/Categories/TypesComponent` | 标高、轴网在 EasyBIM 侧无独立条目（`[待确认]`），当前为归并/模拟 |
+ | 12 | 反射工具（API dump） | RIR 的 API 探测脚本 | 已完成（工具）/待真机导出 | `tools/EasyBim.ReflectionDump/`、`scripts/dump-api.ps1`、`docs/Windows-API-Dump.md` | 工具编译与四腿通过；真实 EBAPI/GuiDB 导出需在装有 EasyBIM 的 Windows 上执行 |
+ | 13 | CI（构建与产物校验） | RIR 的 GitHub Actions | 已完成（静态） | `.github/workflows/ci.yml`、`.github/workflows/release.yml` | 本环境无法运行 Windows runner，流水线只做静态校验；首次真实运行结果待推送后确认 |
+-| 14 | GH 编辑器嵌入 | RIR 内嵌 GH 编辑器 | 未开始 | — | 当前只有 headless 运行，无 Canvas / 编辑器宿主 |
++| 14 | GH 编辑器嵌入 | RIR 内嵌 GH 编辑器 | 部分完成 | `src/EasyBim.RhinoInside.GhEditor/`、`docs/GH-Editor-Spike.md` | 代码与四腿编译完成；`WindowsFormsHost` 嵌入 / 独立窗口回退的真机结果待确认 |
+ | 15 | 双向同步 | RIR 的 Rhino↔Revit 双向同步 | 未开始 | — | 只有单次读/写命令与 GH 求解，无持续同步、无变更监听 |
+ | 16 | 材质 / 房间 / 图纸 / 族 | RIR 的 Material / Room / Sheet / Family | 未开始 | — | `IEasyBimGateway` 未定义这些能力 |
+ | 17 | MCP | 模型上下文协议接入 | 未开始 | — | 无 MCP server / 工具暴露 |
+@@ -41,6 +41,7 @@ src/EasyBim.RhinoInside.Interop/           StubEasyBimGateway（内存）+ Ebapi
+ src/EasyBim.RhinoInside.Grasshopper/       GH 加载、headless 求解、工作流目录/运行、UI 线程守卫
+ src/EasyBim.RhinoInside.Grasshopper.EasyBim/  20 个 GH 电池（.gha）
+ src/EasyBim.RhinoInside.Viewport/          RhinoView.Handle + HwndHost 视口面板
++src/EasyBim.RhinoInside.GhEditor/          GH 编辑器宿主（WindowsFormsHost + GH_DocumentEditor，spike）
+ src/EasyBim.RhinoInside.Commands/          EasyBIM IExternalCommand（M0 / GH 定义 / GH 工作流 / 视口）
+ src/EasyBim.RhinoInside.Addin/             Ribbon + 命令程序集加载
+ src/EasyBim.RhinoInside.RhinoPlugin/       独立 .rhp（Rhino 直接加载的验证命令）
+diff --git a/scripts/deploy.ps1 b/scripts/deploy.ps1
+index a94a17b..f8a37fa 100644
+--- a/scripts/deploy.ps1
++++ b/scripts/deploy.ps1
+@@ -37,6 +37,7 @@ $files = @(
+     "EasyBim.RhinoInside.Commands.dll",
+     "EasyBim.RhinoInside.Core.dll",
+     "EasyBim.RhinoInside.Grasshopper.dll",
++    "EasyBim.RhinoInside.GhEditor.dll",
+     "EasyBim.RhinoInside.Viewport.dll",
+     "EasyBim.RhinoInside.RhinoPlugin.rhp",
+     $resolverAssembly
+diff --git a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+index eba7291..7616d98 100644
+--- a/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
++++ b/src/EasyBim.RhinoInside.Addin/EasyBimPlugin.cs
+@@ -16,9 +16,11 @@ namespace EasyBim.RhinoInside.Addin
+     {
+         const string TabName = "Rhino.Inside";
+         const string CommandAssemblyFileName = "EasyBim.RhinoInside.Commands.dll";
++        const string GhEditorAssemblyFileName = "EasyBim.RhinoInside.GhEditor.dll";
+         const string M0CommandName = "EasyBim.RhinoInside.Commands.M0BrepToMeshCommand";
+         const string GhCommandName = "EasyBim.RhinoInside.Commands.RunGhDefinitionCommand";
+         const string WorkflowCommandName = "EasyBim.RhinoInside.Commands.GhWorkflowCommand";
++        const string GhEditorCommandName = "EasyBim.RhinoInside.GhEditor.GhEditorCommand";
+         const string ViewportCommandName = "EasyBim.RhinoInside.Commands.ShowRhinoViewportCommand";
+         const string IconUri = "pack://application:,,,/GuiUI;component/images/A_01.png";
+ 
+@@ -53,6 +55,13 @@ namespace EasyBim.RhinoInside.Addin
+                     IconUri,
+                     TextAlignType.Bottom,
+                     "从工作流列表选择一个带 EasyBIM 电池的 .ghx，填写输入并运行，可选 Bake");
++                ribbon.AddButton(
++                    group,
++                    "GH 编辑器",
++                    GhEditorCommandName,
++                    IconUri,
++                    TextAlignType.Bottom,
++                    "在 EasyBIM 内打开 Grasshopper 编辑器（spike），可加载/保存 .ghx 并触发 NewSolution");
+                 ribbon.AddGroup(tab.Header.ToString(), group, true);
+ 
+                 var viewportGroup = new RibbonGroupBox { Header = "视口" };
+@@ -110,18 +119,22 @@ namespace EasyBim.RhinoInside.Addin
+ 
+         static void LoadCommandAssembly(ExternalCommandData commandData)
+         {
+-            var path = Path.Combine(
+-                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty,
+-                CommandAssemblyFileName);
++            var directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
++            var fallbackDirectory = directory;
+ 
+-            if (!File.Exists(path) && commandData != null && commandData.AppInfo != null)
+-            {
+-                path = Path.Combine(
+-                    commandData.AppInfo.SoftPath,
+-                    "Plugins",
+-                    "RhinoInsideEasyBIM",
+-                    CommandAssemblyFileName);
+-            }
++            if (commandData != null && commandData.AppInfo != null)
++                fallbackDirectory = Path.Combine(commandData.AppInfo.SoftPath, "Plugins", "RhinoInsideEasyBIM");
++
++            LoadCommandAssemblyFile(Path.Combine(directory, CommandAssemblyFileName), fallbackDirectory);
++
++            // GH 编辑器 spike：独立程序集，单独注册命令（缺失时只记录日志，不影响其他功能）。
++            LoadCommandAssemblyFile(Path.Combine(directory, GhEditorAssemblyFileName), fallbackDirectory);
++        }
++
++        static void LoadCommandAssemblyFile(string path, string fallbackDirectory)
++        {
++            if (!File.Exists(path))
++                path = Path.Combine(fallbackDirectory, Path.GetFileName(path));
+ 
+             var loaded = APIAssemblyManager.LoadCommandAssembly(path);
+             EasyBimLog.Write(
+diff --git a/src/EasyBim.RhinoInside.GhEditor/EasyBim.RhinoInside.GhEditor.csproj b/src/EasyBim.RhinoInside.GhEditor/EasyBim.RhinoInside.GhEditor.csproj
+new file mode 100644
+index 0000000..86aa452
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.GhEditor/EasyBim.RhinoInside.GhEditor.csproj
+@@ -0,0 +1,46 @@
++<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <TargetFramework>net48</TargetFramework>
++    <AssemblyName>EasyBim.RhinoInside.GhEditor</AssemblyName>
++    <RootNamespace>EasyBim.RhinoInside.GhEditor</RootNamespace>
++    <OutputType>Library</OutputType>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
++    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
++
++    <!-- 命令入口需要 EasyBIM 的 IExternalCommand；无 EasyBIM 环境时使用编译占位程序集。 -->
++    <ProjectReference Include="..\..\build\EasyBim.Api.Stub\EasyBim.Api.Stub.csproj"
++                      Condition="'$(EasyBimApiMode)' == 'Stub'">
++      <Private>false</Private>
++    </ProjectReference>
++
++    <Reference Include="EBAPI" Condition="'$(EasyBimApiMode)' == 'Reference'">
++      <HintPath>$(EasyBimHome)\EBAPI.dll</HintPath>
++      <Private>False</Private>
++    </Reference>
++    <!-- 真实 EBAPI 的 IExternalCommand 返回 GuiDB.Result，CommandType 也在 GuiDB 命名空间。 -->
++    <Reference Include="GuiDB" Condition="'$(EasyBimApiMode)' == 'Reference'">
++      <HintPath>$(EasyBimHome)\GuiDB.dll</HintPath>
++      <Private>False</Private>
++    </Reference>
++    <Reference Include="Fluent" Condition="'$(EasyBimApiMode)' == 'Reference'">
++      <HintPath>$(EasyBimHome)\Fluent.dll</HintPath>
++      <Private>False</Private>
++    </Reference>
++
++    <Reference Include="PresentationFramework" />
++    <Reference Include="PresentationCore" />
++    <Reference Include="WindowsBase" />
++    <Reference Include="System.Xaml" />
++    <Reference Include="System.Windows.Forms" />
++    <Reference Include="System.Drawing" />
++    <Reference Include="WindowsFormsIntegration" />
++  </ItemGroup>
++
++  <Import Project="..\..\build\RhinoApi.targets" />
++  <Import Project="..\..\build\GrasshopperSdk.targets" />
++
++</Project>
+diff --git a/src/EasyBim.RhinoInside.GhEditor/GhEditorCommand.cs b/src/EasyBim.RhinoInside.GhEditor/GhEditorCommand.cs
+new file mode 100644
+index 0000000..f877869
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.GhEditor/GhEditorCommand.cs
+@@ -0,0 +1,114 @@
++using System;
++using System.Threading;
++using EBAPI.Core;
++using EasyBim.RhinoInside.Core;
++using GuiDB;
++
++namespace EasyBim.RhinoInside.GhEditor
++{
++    /// <summary>
++    /// EasyBIM 命令入口：打开「GH 编辑器」窗口。
++    /// 命令字符串为 "EasyBim.RhinoInside.GhEditor.GhEditorCommand"。
++    ///
++    /// 线程：EasyBIM 在 MTA 线程调用 Execute，而 RhinoCore / Grasshopper / WPF 输入都要求 STA，
++    /// 因此整体编组到进程内唯一的 Rhino UI 线程执行；窗口在该线程上非模态显示。
++    /// </summary>
++    [CommandType("Rhino.Inside", "GH 编辑器")]
++    public sealed class GhEditorCommand : IExternalCommand
++    {
++        static GhEditorWindow window;
++
++        public Result Execute(ExternalCommandData commandData)
++        {
++            EasyBimLog.Write(
++                "GhEditorCommand",
++                "Execute 入口：ManagedThreadId=" + Thread.CurrentThread.ManagedThreadId
++                + "，ApartmentState=" + Thread.CurrentThread.GetApartmentState());
++
++            var ownerWindowHandle = ResolveOwnerWindowHandle();
++
++            try
++            {
++                return RhinoUiThread.Invoke(() => ExecuteOnRhinoUiThread(ownerWindowHandle));
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorCommand.Marshal", exception);
++                System.Windows.MessageBox.Show(
++                    "打开 GH 编辑器失败：" + Environment.NewLine + exception,
++                    "Rhino.Inside easyBIM - GH 编辑器",
++                    System.Windows.MessageBoxButton.OK,
++                    System.Windows.MessageBoxImage.Error);
++                return Result.Failed;
++            }
++        }
++
++        static Result ExecuteOnRhinoUiThread(IntPtr ownerWindowHandle)
++        {
++            if (window != null)
++            {
++                if (window.WindowState == System.Windows.WindowState.Minimized)
++                    window.WindowState = System.Windows.WindowState.Normal;
++
++                window.Activate();
++                return Result.Succeeded;
++            }
++
++            var start = RhinoHost.Start(ownerWindowHandle);
++            if (!start.Success)
++            {
++                System.Windows.MessageBox.Show(
++                    BuildStartupFailureReport(start),
++                    "Rhino.Inside easyBIM - 启动失败",
++                    System.Windows.MessageBoxButton.OK,
++                    System.Windows.MessageBoxImage.Error);
++                return Result.Failed;
++            }
++
++            window = new GhEditorWindow(ownerWindowHandle);
++            window.Closed += delegate { window = null; };
++            window.Show();
++
++            EasyBimLog.Write("GhEditorCommand", "GH 编辑器窗口已显示。");
++            return Result.Succeeded;
++        }
++
++        static string BuildStartupFailureReport(RhinoHostStartResult start)
++        {
++            var report = start.Message;
++
++            if (start.Steps.Count > 0)
++            {
++                report += Environment.NewLine + Environment.NewLine + "已执行步骤：";
++                for (var i = 0; i < start.Steps.Count; i++)
++                    report += Environment.NewLine + "  " + (i + 1) + ". " + start.Steps[i];
++            }
++
++            if (start.Error != null)
++                report += Environment.NewLine + Environment.NewLine + start.Error;
++
++            report += Environment.NewLine + Environment.NewLine + "日志目录：" + EasyBimLog.DirectoryPath;
++            return report;
++        }
++
++        /// <summary>
++        /// 解析 EasyBIM 主窗口句柄：先用与线程无关的 Process.MainWindowHandle，
++        /// 再退回 HostWindow（内部会尝试 WPF 主窗口）。
++        /// </summary>
++        static IntPtr ResolveOwnerWindowHandle()
++        {
++            try
++            {
++                var handle = System.Diagnostics.Process.GetCurrentProcess().MainWindowHandle;
++                if (handle != IntPtr.Zero)
++                    return handle;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorCommand.Owner.Process", exception);
++            }
++
++            return HostWindow.GetHandle();
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.GhEditor/GhEditorSession.cs b/src/EasyBim.RhinoInside.GhEditor/GhEditorSession.cs
+new file mode 100644
+index 0000000..c22e18d
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.GhEditor/GhEditorSession.cs
+@@ -0,0 +1,526 @@
++using System;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Runtime.CompilerServices;
++using System.Windows.Forms;
++using EasyBim.RhinoInside.Core;
++using EasyBim.RhinoInside.Grasshopper;
++using Grasshopper;
++using Grasshopper.GUI;
++using Grasshopper.Kernel;
++using Grasshopper.Plugin;
++
++namespace EasyBim.RhinoInside.GhEditor
++{
++    /// <summary>
++    /// GH 编辑器会话：加载 Grasshopper、创建/挂接 GH_DocumentEditor、打开与保存 .ghx、
++    /// 触发 NewSolution，并输出状态快照。
++    ///
++    /// 线程要求：所有成员必须在 Rhino UI 线程（专用 STA，RhinoCore 所在线程）调用。
++    /// JIT 边界：Grasshopper 类型的首次解析必须发生在 GrasshopperLoader.EnsureLoaded() 之后，
++    /// 因此所有直接出现 Grasshopper 类型的方法都标记 NoInlining，只由 Create() 完成后调用。
++    /// </summary>
++    public sealed class GhEditorSession
++    {
++        const string EmbeddedMode = "嵌入 WindowsFormsHost（GH_DocumentEditor, TopLevel=false）";
++        const string StandaloneMode = "独立窗口（fallback）";
++
++        readonly GrasshopperLoadInfo load;
++        readonly List<string> attempts = new List<string>();
++
++        Form editor;
++        Panel panel;
++        bool embedded;
++        string fallbackReason;
++        string lastMessage;
++        long lastSolutionMs;
++
++        GhEditorSession(GrasshopperLoadInfo load)
++        {
++            this.load = load;
++        }
++
++        public bool Embedded
++        {
++            get { return embedded; }
++        }
++
++        public string FallbackReason
++        {
++            get { return fallbackReason; }
++        }
++
++        public string LastMessage
++        {
++            get { return lastMessage; }
++        }
++
++        public GrasshopperLoadInfo LoadInfo
++        {
++            get { return load; }
++        }
++
++        /// <summary>
++        /// 加载 Grasshopper 程序集并准备会话。失败时抛出带可操作原因的异常。
++        /// 必须在 Rhino UI 线程调用。
++        /// </summary>
++        public static GhEditorSession Create()
++        {
++            var load = GrasshopperLoader.EnsureLoaded();
++            if (!load.Success)
++                throw new InvalidOperationException(load.Message, load.Error);
++
++            EasyBimLog.Write("GhEditor", "Grasshopper 程序集就绪：" + load.GrasshopperPath +
++                                         "（" + load.GrasshopperVersion + "）");
++
++            return new GhEditorSession(load);
++        }
++
++        /// <summary>
++        /// 把 GH 编辑器挂到宿主面板：优先嵌入 GH_DocumentEditor，失败后退回独立窗口。
++        /// 重复打开窗口时复用已创建的编辑器，避免 GH 单例被销毁。
++        /// </summary>
++        public void Attach(Panel host)
++        {
++            if (host == null) throw new ArgumentNullException("host");
++            AttachCore(host);
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        void AttachCore(Panel host)
++        {
++            panel = host;
++
++            if (editor != null)
++            {
++                if (embedded)
++                {
++                    host.Controls.Add(editor);
++                    editor.Show();
++                    lastMessage = "复用已创建的 GH 编辑器（重新挂入宿主面板）。";
++                }
++                else
++                {
++                    new GH_RhinoScriptInterface().ShowEditor();
++                    lastMessage = "复用已创建的 GH 编辑器（独立窗口）。";
++                }
++
++                return;
++            }
++
++            var script = new GH_RhinoScriptInterface();
++            if (Instances.RunningHeadless)
++            {
++                attempts.Add("警告：Grasshopper 已按 headless 模式初始化（本进程先运行过 GH 定义/工作流），" +
++                             "编辑器可能不完整；建议重启 EasyBIM 后先打开 GH 编辑器。");
++                EasyBimLog.Write("GhEditor", attempts[attempts.Count - 1]);
++            }
++
++            string failure;
++
++            // 策略 1（优先）：直接构造 GH_DocumentEditor，在句柄创建前设置 TopLevel=false。
++            if (TryEmbedNewEditor(host, out failure))
++                return;
++            attempts.Add("策略 1（直接构造并嵌入）：" + failure);
++            EasyBimLog.Write("GhEditor", attempts[attempts.Count - 1]);
++
++            // 策略 2：走官方 LoadEditor 初始化路径，再尝试把单例编辑器重挂为子控件。
++            if (TryEmbedLoadedEditor(script, host, out failure))
++                return;
++            attempts.Add("策略 2（LoadEditor 后嵌入）：" + failure);
++            EasyBimLog.Write("GhEditor", attempts[attempts.Count - 1]);
++
++            // 策略 3（兜底）：保留 Grasshopper 自己的顶层窗口。
++            if (TryStandalone(script, out failure))
++                return;
++            attempts.Add("策略 3（独立窗口）：" + failure);
++            EasyBimLog.Write("GhEditor", attempts[attempts.Count - 1]);
++
++            throw new InvalidOperationException(
++                "无法创建 Grasshopper 编辑器。" + Environment.NewLine +
++                string.Join(Environment.NewLine, attempts.ToArray()));
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool TryEmbedNewEditor(Panel host, out string failure)
++        {
++            failure = null;
++            GH_DocumentEditor candidate = null;
++
++            try
++            {
++                // 触发 GH 内核初始化（组件服务器为懒加载），但不调用 RunHeadless()：
++                // headless 会关闭 UI 相关初始化，编辑器需要完整界面。
++                var server = Instances.ComponentServer;
++                if (server == null)
++                    throw new InvalidOperationException("Instances.ComponentServer 为空，Grasshopper 内核未初始化。");
++
++                // Rhino 8 的标准几何组件位于外部 .gha；编辑器路线不像 headless 那样启动，
++                // 这里补一次外部组件库加载，避免打开的定义全部变成 proxy。
++                try
++                {
++                    server.LoadExternalFiles(false);
++                }
++                catch (Exception loadException)
++                {
++                    EasyBimLog.WriteException("GhEditor.LoadExternalFiles", loadException);
++                }
++
++                candidate = new GH_DocumentEditor();
++                candidate.TopLevel = false;
++                candidate.FormBorderStyle = FormBorderStyle.None;
++                candidate.Dock = DockStyle.Fill;
++                host.Controls.Add(candidate);
++                candidate.Show();
++
++                if (!candidate.IsHandleCreated)
++                    throw new InvalidOperationException("GH_DocumentEditor 未创建窗口句柄。");
++
++                EnsureDocument(candidate);
++                editor = candidate;
++                embedded = true;
++                fallbackReason = null;
++                lastMessage = "GH 编辑器已嵌入 WindowsFormsHost（TopLevel=false）。";
++                EasyBimLog.Write("GhEditor", lastMessage);
++                return true;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.EmbedNew", exception);
++                failure = exception.GetType().Name + ": " + exception.Message;
++                SafeRemove(host, candidate);
++                return false;
++            }
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool TryEmbedLoadedEditor(GH_RhinoScriptInterface script, Panel host, out string failure)
++        {
++            failure = null;
++            GH_DocumentEditor candidate = null;
++
++            try
++            {
++                if (!script.IsEditorLoaded())
++                    script.LoadEditor();
++
++                candidate = Instances.DocumentEditor;
++                if (candidate == null)
++                    throw new InvalidOperationException("LoadEditor 之后 Instances.DocumentEditor 仍为空。");
++
++                if (candidate.Visible)
++                    script.HideEditor();
++
++                candidate.TopLevel = false;
++                candidate.FormBorderStyle = FormBorderStyle.None;
++                candidate.Dock = DockStyle.Fill;
++                host.Controls.Add(candidate);
++                candidate.Show();
++
++                EnsureDocument(candidate);
++                editor = candidate;
++                embedded = true;
++                fallbackReason = string.Join("; ", attempts.ToArray());
++                lastMessage = "GH 编辑器已嵌入（复用 LoadEditor 创建的单例）。";
++                EasyBimLog.Write("GhEditor", lastMessage);
++                return true;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.EmbedLoaded", exception);
++                failure = exception.GetType().Name + ": " + exception.Message;
++                SafeRemove(host, candidate);
++                SafeRestoreTopLevel(candidate);
++                return false;
++            }
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool TryStandalone(GH_RhinoScriptInterface script, out string failure)
++        {
++            failure = null;
++
++            try
++            {
++                if (!script.IsEditorLoaded())
++                    script.LoadEditor();
++
++                script.ShowEditor();
++
++                var candidate = Instances.DocumentEditor;
++                if (candidate == null)
++                    throw new InvalidOperationException("ShowEditor 之后 Instances.DocumentEditor 为空。");
++
++                editor = candidate;
++                embedded = false;
++                fallbackReason = string.Join(Environment.NewLine, attempts.ToArray());
++                lastMessage = "已退回 Grasshopper 独立窗口；嵌入失败原因见状态栏。";
++                EasyBimLog.Write("GhEditor", lastMessage);
++                return true;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.Standalone", exception);
++                failure = exception.GetType().Name + ": " + exception.Message;
++                return false;
++            }
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        void EnsureDocument(GH_DocumentEditor target)
++        {
++            // 新建的编辑器实例没有绑定文档；ScriptAccess_NewDocument() 会创建文档并装入 Canvas。
++            if (!target.ScriptAccess_IsDocument())
++            {
++                target.ScriptAccess_NewDocument();
++                EasyBimLog.Write("GhEditor", "已为编辑器创建空 GH_Document。");
++            }
++        }
++
++        /// <summary>把编辑器从宿主面板摘下（不销毁 GH 单例），窗口关闭时调用。</summary>
++        public void Detach()
++        {
++            try
++            {
++                DetachCore();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.Detach", exception);
++            }
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        void DetachCore()
++        {
++            if (editor == null)
++                return;
++
++            if (embedded)
++            {
++                if (panel != null)
++                    panel.Controls.Remove(editor);
++
++                editor.Hide();
++                EasyBimLog.Write("GhEditor", "GH 编辑器已从宿主面板摘下（保留实例）。");
++            }
++            else
++            {
++                new GH_RhinoScriptInterface().HideEditor();
++                EasyBimLog.Write("GhEditor", "GH 独立窗口已隐藏（保留实例）。");
++            }
++        }
++
++        /// <summary>打开 .ghx / .gh；返回是否成功。</summary>
++        public bool Open(string path)
++        {
++            if (string.IsNullOrEmpty(path))
++                throw new ArgumentException("必须提供 .ghx 路径。", "path");
++
++            var opened = OpenCore(path);
++            lastMessage = opened
++                ? "已打开：" + path
++                : "打开失败：" + path;
++            EasyBimLog.Write("GhEditor", lastMessage);
++            return opened;
++        }
++
++        /// <summary>另存为 .ghx；返回是否成功。</summary>
++        public bool SaveAs(string path)
++        {
++            if (string.IsNullOrEmpty(path))
++                throw new ArgumentException("必须提供 .ghx 保存路径。", "path");
++
++            var saved = SaveAsCore(path);
++            lastMessage = saved
++                ? "已保存：" + path
++                : "保存失败：" + path;
++            EasyBimLog.Write("GhEditor", lastMessage);
++            return saved;
++        }
++
++        /// <summary>新建空 GH 定义。</summary>
++        public bool NewDocument()
++        {
++            var created = NewDocumentCore();
++            lastMessage = created ? "已新建 GH 定义。" : "新建 GH 定义失败。";
++            EasyBimLog.Write("GhEditor", lastMessage);
++            return created;
++        }
++
++        /// <summary>对当前文档触发 NewSolution，并返回求解后的状态快照。</summary>
++        public GhEditorStatus NewSolution()
++        {
++            var status = NewSolutionCore();
++            lastMessage = status.Message;
++            return status;
++        }
++
++        /// <summary>读取当前状态（文件、对象数、求解状态等）。</summary>
++        public GhEditorStatus Snapshot()
++        {
++            return SnapshotCore();
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool OpenCore(string path)
++        {
++            var target = RequireEditor();
++            return target.ScriptAccess_OpenDocument(path);
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool SaveAsCore(string path)
++        {
++            var target = RequireEditor();
++            return target.ScriptAccess_SaveDocumentAs(path);
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool NewDocumentCore()
++        {
++            var target = RequireEditor();
++            var created = target.ScriptAccess_NewDocument();
++            if (created)
++                lastSolutionMs = 0;
++            return created;
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        GhEditorStatus NewSolutionCore()
++        {
++            var document = ActiveDocument();
++            if (document == null)
++                throw new InvalidOperationException("当前没有 GH 文档，请先新建或打开一个 .ghx。");
++
++            var watch = Stopwatch.StartNew();
++            document.NewSolution(true);
++            watch.Stop();
++            lastSolutionMs = watch.ElapsedMilliseconds;
++
++            var status = SnapshotCore();
++            status.Message = "NewSolution 完成：状态 " + status.SolutionState +
++                             "，耗时 " + lastSolutionMs + " ms。";
++            EasyBimLog.Write("GhEditor", status.Message);
++            return status;
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        GH_DocumentEditor RequireEditor()
++        {
++            if (editor == null)
++                throw new InvalidOperationException("GH 编辑器尚未创建。");
++
++            return (GH_DocumentEditor)editor;
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        GH_Document ActiveDocument()
++        {
++            // Instances.ActiveDocument 只在 Rhino 8 的 Grasshopper 中存在，这里用 7/8 都有的
++            // ActiveCanvas + DocumentServer 组合，保证四腿编译与运行一致。
++            var canvas = Instances.ActiveCanvas;
++            if (canvas != null && canvas.Document != null)
++                return canvas.Document;
++
++            var server = Instances.DocumentServer;
++            if (server == null)
++                return null;
++
++            foreach (GH_Document document in server)
++            {
++                if (document != null)
++                    return document;
++            }
++
++            return null;
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        GhEditorStatus SnapshotCore()
++        {
++            var status = new GhEditorStatus
++            {
++                Embedded = embedded,
++                Mode = embedded ? EmbeddedMode : (editor == null ? "未连接" : StandaloneMode),
++                FallbackReason = fallbackReason,
++                GrasshopperVersion = load == null ? null : load.GrasshopperVersion,
++                RhinoSystemDirectory = load == null ? null : load.RhinoSystemDirectory,
++                LastSolutionMs = lastSolutionMs,
++                Message = lastMessage
++            };
++
++            var document = ActiveDocument();
++            if (document == null)
++                return status;
++
++            status.FilePath = document.FilePath;
++            status.SolutionState = document.SolutionState.ToString();
++            status.IsModified = IsModified();
++
++            var objects = document.Objects;
++            if (objects == null)
++                return status;
++
++            status.ObjectCount = objects.Count;
++            for (var i = 0; i < objects.Count; i++)
++            {
++                var obj = objects[i];
++                if (obj is IGH_Component)
++                    status.ComponentCount++;
++                else if (obj is IGH_Param)
++                    status.ParamCount++;
++            }
++
++            return status;
++        }
++
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        bool IsModified()
++        {
++            if (editor == null)
++                return false;
++
++            try
++            {
++                return ((GH_DocumentEditor)editor).ScriptAccess_IsDocumentModified();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.IsModified", exception);
++                return false;
++            }
++        }
++
++        static void SafeRemove(Panel host, Form candidate)
++        {
++            if (host == null || candidate == null)
++                return;
++
++            try
++            {
++                host.Controls.Remove(candidate);
++                candidate.Hide();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.SafeRemove", exception);
++            }
++        }
++
++        static void SafeRestoreTopLevel(Form candidate)
++        {
++            if (candidate == null)
++                return;
++
++            try
++            {
++                candidate.TopLevel = true;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditor.SafeRestoreTopLevel", exception);
++            }
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.GhEditor/GhEditorStatus.cs b/src/EasyBim.RhinoInside.GhEditor/GhEditorStatus.cs
+new file mode 100644
+index 0000000..083c571
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.GhEditor/GhEditorStatus.cs
+@@ -0,0 +1,103 @@
++using System;
++using System.Globalization;
++using System.Text;
++
++namespace EasyBim.RhinoInside.GhEditor
++{
++    /// <summary>
++    /// GH 编辑器会话的一次状态快照（不含 Grasshopper 类型，可安全跨方法传递）。
++    /// </summary>
++    public sealed class GhEditorStatus
++    {
++        public bool Embedded { get; set; }
++
++        /// <summary>宿主方式说明，例如「嵌入 WindowsFormsHost」「独立窗口（fallback）」。</summary>
++        public string Mode { get; set; }
++
++        /// <summary>退回独立窗口时记录的原因（策略 1/2 的失败信息）。</summary>
++        public string FallbackReason { get; set; }
++
++        public string GrasshopperVersion { get; set; }
++
++        public string RhinoSystemDirectory { get; set; }
++
++        public string FilePath { get; set; }
++
++        public int ObjectCount { get; set; }
++
++        public int ComponentCount { get; set; }
++
++        public int ParamCount { get; set; }
++
++        public string SolutionState { get; set; }
++
++        public bool IsModified { get; set; }
++
++        public long LastSolutionMs { get; set; }
++
++        public string Message { get; set; }
++
++        public bool HasDocument
++        {
++            get { return !string.IsNullOrEmpty(SolutionState); }
++        }
++
++        public string FileDisplay
++        {
++            get { return string.IsNullOrEmpty(FilePath) ? "（未命名）" : FilePath; }
++        }
++
++        /// <summary>状态栏单行文本。</summary>
++        public string ToLine()
++        {
++            var builder = new StringBuilder();
++            builder.Append("模式：").Append(Mode ?? "未连接");
++            builder.Append("  |  GH：").Append(string.IsNullOrEmpty(GrasshopperVersion) ? "未知" : GrasshopperVersion);
++            builder.Append("  |  文件：").Append(FileDisplay);
++
++            if (HasDocument)
++            {
++                builder.Append("  |  对象：")
++                    .Append(ComponentCount.ToString(CultureInfo.InvariantCulture))
++                    .Append(" 组件 / ")
++                    .Append(ParamCount.ToString(CultureInfo.InvariantCulture))
++                    .Append(" 参数");
++
++                builder.Append("  |  状态：").Append(SolutionState);
++                if (IsModified)
++                    builder.Append("（已修改）");
++
++                if (LastSolutionMs > 0)
++                {
++                    builder.Append("  |  上次求解：")
++                        .Append(LastSolutionMs.ToString(CultureInfo.InvariantCulture))
++                        .Append(" ms");
++                }
++            }
++
++            return builder.ToString();
++        }
++
++        public string ToReport()
++        {
++            var builder = new StringBuilder();
++            builder.AppendLine("Rhino.Inside easyBIM — GH 编辑器");
++            builder.AppendLine("宿主方式: " + (Mode ?? "未连接"));
++            builder.AppendLine("嵌入成功: " + (Embedded ? "是" : "否"));
++            if (!string.IsNullOrEmpty(FallbackReason))
++                builder.AppendLine("回退原因: " + FallbackReason);
++            builder.AppendLine("Grasshopper: " + (GrasshopperVersion ?? "未知"));
++            builder.AppendLine("Rhino System: " + (RhinoSystemDirectory ?? "未知"));
++            builder.AppendLine("文件: " + FileDisplay);
++            builder.AppendLine("对象: " + ObjectCount.ToString(CultureInfo.InvariantCulture) +
++                               "（组件 " + ComponentCount.ToString(CultureInfo.InvariantCulture) +
++                               " / 参数 " + ParamCount.ToString(CultureInfo.InvariantCulture) + "）");
++            builder.AppendLine("求解状态: " + (SolutionState ?? "无文档"));
++            builder.AppendLine("已修改: " + (IsModified ? "是" : "否"));
++            builder.AppendLine("上次求解耗时: " + LastSolutionMs.ToString(CultureInfo.InvariantCulture) + " ms");
++            if (!string.IsNullOrEmpty(Message))
++                builder.AppendLine("消息: " + Message);
++            return builder.ToString();
++        }
++    }
++}
+diff --git a/src/EasyBim.RhinoInside.GhEditor/GhEditorWindow.cs b/src/EasyBim.RhinoInside.GhEditor/GhEditorWindow.cs
+new file mode 100644
+index 0000000..ce4860a
+--- /dev/null
++++ b/src/EasyBim.RhinoInside.GhEditor/GhEditorWindow.cs
+@@ -0,0 +1,352 @@
++using System;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Input;
++using System.Windows.Interop;
++using System.Windows.Media;
++using System.Windows.Threading;
++using EasyBim.RhinoInside.Core;
++using Microsoft.Win32;
++using WinForms = System.Windows.Forms;
++using WinFormsIntegration = System.Windows.Forms.Integration;
++
++namespace EasyBim.RhinoInside.GhEditor
++{
++    /// <summary>
++    /// 「GH 编辑器」spike 窗口：工具栏 + Grasshopper 编辑器宿主 + 状态栏。
++    ///
++    /// 线程要求：窗口与 GH_DocumentEditor 都必须在 Rhino UI 线程（RhinoCore 所在 STA）创建，
++    /// 因此本窗口由 GhEditorCommand 经 RhinoUiThread 打开，而不是 EasyBIM 主 WPF 线程。
++    /// 纯代码 WPF（无 XAML），WinForms 互操作只用 WindowsFormsHost + Panel。
++    /// </summary>
++    public sealed class GhEditorWindow : Window
++    {
++        const string OpenFilter =
++            "Grasshopper 定义 (*.ghx;*.gh)|*.ghx;*.gh|所有文件 (*.*)|*.*";
++
++        readonly WinForms.Panel panel = new WinForms.Panel
++        {
++            Dock = WinForms.DockStyle.Fill,
++            BackColor = System.Drawing.Color.White
++        };
++
++        readonly WinFormsIntegration.WindowsFormsHost host =
++            new WinFormsIntegration.WindowsFormsHost();
++
++        readonly TextBlock statusText = new TextBlock();
++        readonly TextBlock messageText = new TextBlock();
++        readonly TextBlock fallbackText = new TextBlock();
++        readonly Border fallbackBorder = new Border();
++        readonly Button openButton = new Button();
++        readonly Button saveButton = new Button();
++        readonly Button saveAsButton = new Button();
++        readonly Button newButton = new Button();
++        readonly Button solveButton = new Button();
++
++        GhEditorSession session;
++        bool closing;
++
++        public GhEditorWindow(IntPtr ownerWindowHandle)
++        {
++            Title = "GH 编辑器 - easyBIM (spike)";
++            Width = 1200;
++            Height = 860;
++            MinWidth = 720;
++            MinHeight = 480;
++            ShowInTaskbar = false;
++            WindowStartupLocation = WindowStartupLocation.CenterOwner;
++
++            Content = BuildLayout();
++            host.Child = panel;
++
++            if (ownerWindowHandle != IntPtr.Zero)
++            {
++                try
++                {
++                    new WindowInteropHelper(this).Owner = ownerWindowHandle;
++                }
++                catch (Exception exception)
++                {
++                    EasyBimLog.WriteException("GhEditorWindow.Owner", exception);
++                }
++            }
++
++            // Background 优先级让窗口先完成首帧绘制，再执行可能耗时数秒的 GH 程序集加载。
++            Loaded += delegate
++            {
++                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(InitializeEditor));
++            };
++            Closed += OnClosed;
++            RhinoHost.Stopping += OnRhinoHostStopping;
++        }
++
++        UIElement BuildLayout()
++        {
++            var root = new Grid();
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
++
++            root.Children.Add(BuildToolbar());
++
++            var body = new Grid();
++            body.Children.Add(host);
++
++            fallbackText.TextWrapping = TextWrapping.Wrap;
++            fallbackText.Foreground = Brushes.DimGray;
++            fallbackText.Margin = new Thickness(24);
++            fallbackText.Text = "Grasshopper 编辑器未嵌入。";
++            fallbackBorder.Background = Brushes.WhiteSmoke;
++            fallbackBorder.Child = fallbackText;
++            fallbackBorder.Visibility = Visibility.Collapsed;
++            body.Children.Add(fallbackBorder);
++
++            Grid.SetRow(body, 1);
++            root.Children.Add(body);
++
++            messageText.TextWrapping = TextWrapping.Wrap;
++            messageText.Margin = new Thickness(10, 6, 10, 0);
++            messageText.Foreground = Brushes.DarkOrange;
++            Grid.SetRow(messageText, 2);
++            root.Children.Add(messageText);
++
++            statusText.TextWrapping = TextWrapping.Wrap;
++            statusText.Margin = new Thickness(10, 6, 10, 8);
++            statusText.Foreground = Brushes.DimGray;
++            statusText.Text = "正在准备 …";
++            Grid.SetRow(statusText, 3);
++            root.Children.Add(statusText);
++
++            return root;
++        }
++
++        UIElement BuildToolbar()
++        {
++            var toolbar = new StackPanel
++            {
++                Orientation = Orientation.Horizontal,
++                Margin = new Thickness(8, 8, 8, 6)
++            };
++
++            openButton.Content = "打开 .ghx";
++            openButton.Width = 96;
++            openButton.IsEnabled = false;
++            openButton.Click += delegate { OpenDefinition(); };
++            toolbar.Children.Add(openButton);
++
++            saveButton.Content = "保存";
++            saveButton.Width = 76;
++            saveButton.Margin = new Thickness(6, 0, 0, 0);
++            saveButton.IsEnabled = false;
++            saveButton.Click += delegate { SaveDefinition(false); };
++            toolbar.Children.Add(saveButton);
++
++            saveAsButton.Content = "另存为";
++            saveAsButton.Width = 80;
++            saveAsButton.Margin = new Thickness(6, 0, 0, 0);
++            saveAsButton.IsEnabled = false;
++            saveAsButton.Click += delegate { SaveDefinition(true); };
++            toolbar.Children.Add(saveAsButton);
++
++            newButton.Content = "新建定义";
++            newButton.Width = 84;
++            newButton.Margin = new Thickness(18, 0, 0, 0);
++            newButton.IsEnabled = false;
++            newButton.Click += delegate { NewDefinition(); };
++            toolbar.Children.Add(newButton);
++
++            solveButton.Content = "NewSolution";
++            solveButton.Width = 104;
++            solveButton.Margin = new Thickness(6, 0, 0, 0);
++            solveButton.IsEnabled = false;
++            solveButton.Click += delegate { Solve(); };
++            toolbar.Children.Add(solveButton);
++
++            return toolbar;
++        }
++
++        void InitializeEditor()
++        {
++            try
++            {
++                statusText.Text = "正在加载 Grasshopper 程序集并创建编辑器 …";
++
++                session = GhEditorSession.Create();
++                session.Attach(panel);
++
++                if (session.Embedded)
++                {
++                    host.Visibility = Visibility.Visible;
++                    fallbackBorder.Visibility = Visibility.Collapsed;
++                }
++                else
++                {
++                    host.Visibility = Visibility.Collapsed;
++                    fallbackBorder.Visibility = Visibility.Visible;
++                    fallbackText.Text =
++                        "已退回 Grasshopper 独立窗口（编辑器已在桌面上单独显示）。" +
++                        Environment.NewLine + Environment.NewLine +
++                        "嵌入失败原因：" + Environment.NewLine +
++                        (session.FallbackReason ?? "未记录");
++                }
++
++                SetActionsEnabled(true);
++                UpdateStatus();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorWindow.Initialize", exception);
++                statusText.Text = "GH 编辑器初始化失败。";
++                messageText.Text = exception.Message +
++                                   Environment.NewLine + "日志：" + EasyBimLog.DirectoryPath;
++            }
++        }
++
++        void OpenDefinition()
++        {
++            Guard(delegate
++            {
++                var dialog = new OpenFileDialog { Filter = OpenFilter, CheckFileExists = true };
++                if (dialog.ShowDialog(this) != true)
++                    return;
++
++                var opened = session.Open(dialog.FileName);
++                messageText.Text = opened ? string.Empty : "打开失败，详见日志。";
++                UpdateStatus();
++            });
++        }
++
++        void SaveDefinition(bool saveAs)
++        {
++            Guard(delegate
++            {
++                var status = session.Snapshot();
++                var path = status.FilePath;
++
++                if (saveAs || string.IsNullOrEmpty(path))
++                {
++                    var dialog = new SaveFileDialog
++                    {
++                        Filter = OpenFilter,
++                        DefaultExt = ".ghx",
++                        AddExtension = true,
++                        FileName = string.IsNullOrEmpty(path) ? "definition.ghx" : System.IO.Path.GetFileName(path)
++                    };
++
++                    if (dialog.ShowDialog(this) != true)
++                        return;
++
++                    path = dialog.FileName;
++                }
++
++                var saved = session.SaveAs(path);
++                messageText.Text = saved ? string.Empty : "保存失败，详见日志。";
++                UpdateStatus();
++            });
++        }
++
++        void NewDefinition()
++        {
++            Guard(delegate
++            {
++                session.NewDocument();
++                messageText.Text = string.Empty;
++                UpdateStatus();
++            });
++        }
++
++        void Solve()
++        {
++            Guard(delegate
++            {
++                Mouse.OverrideCursor = Cursors.Wait;
++                try
++                {
++                    var status = session.NewSolution();
++                    messageText.Text = status.Message;
++                    statusText.Text = status.ToLine();
++                }
++                finally
++                {
++                    Mouse.OverrideCursor = null;
++                }
++            });
++        }
++
++        void UpdateStatus()
++        {
++            if (session == null)
++                return;
++
++            statusText.Text = session.Snapshot().ToLine();
++        }
++
++        void Guard(Action action)
++        {
++            if (session == null)
++            {
++                messageText.Text = "GH 编辑器尚未初始化。";
++                return;
++            }
++
++            try
++            {
++                action();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorWindow.Action", exception);
++                messageText.Text = "操作失败：" + exception.Message;
++            }
++        }
++
++        void SetActionsEnabled(bool enabled)
++        {
++            openButton.IsEnabled = enabled;
++            saveButton.IsEnabled = enabled;
++            saveAsButton.IsEnabled = enabled;
++            newButton.IsEnabled = enabled;
++            solveButton.IsEnabled = enabled;
++        }
++
++        void OnClosed(object sender, EventArgs e)
++        {
++            RhinoHost.Stopping -= OnRhinoHostStopping;
++            closing = true;
++
++            try
++            {
++                if (session != null)
++                    session.Detach();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorWindow.Closed.Detach", exception);
++            }
++
++            try
++            {
++                // 解除引用，避免 WindowsFormsHost 销毁时连带释放宿主 Panel。
++                host.Child = null;
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorWindow.Closed.Host", exception);
++            }
++        }
++
++        void OnRhinoHostStopping(object sender, EventArgs e)
++        {
++            try
++            {
++                if (!closing)
++                    Close();
++            }
++            catch (Exception exception)
++            {
++                EasyBimLog.WriteException("GhEditorWindow.RhinoHostStopping", exception);
++            }
++        }
++    }
++}
+-- 
+2.47.3
+
