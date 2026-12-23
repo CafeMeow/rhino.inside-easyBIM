@@ -1,0 +1,16 @@
+{
+  "name": "墙面面积写参数",
+  "version": "1.0.0",
+  "description": "查询 Category=墙 的 EasyBIM 构件，读取几何并计算面积，把结果写入参数 GH_Area，并用 Panel 输出构件数量。",
+  "author": "rhino.inside-easyBIM",
+  "inputs": [
+    {
+      "name": "WallCategory",
+      "description": "EasyBIM 墙体类别名，对应 EasyBIM Query Elements 的 Category 输入",
+      "default": "墙"
+    }
+  ],
+  "outputs": [
+    "Count"
+  ]
+}

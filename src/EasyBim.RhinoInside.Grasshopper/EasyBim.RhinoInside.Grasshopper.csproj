@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.Grasshopper</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.Grasshopper</RootNamespace>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\RhinoApi.targets" />
+  <Import Project="..\..\build\GrasshopperSdk.targets" />
+
+</Project>

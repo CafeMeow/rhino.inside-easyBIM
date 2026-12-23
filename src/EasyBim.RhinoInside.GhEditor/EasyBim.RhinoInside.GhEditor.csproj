@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.GhEditor</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.GhEditor</RootNamespace>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Core\EasyBim.RhinoInside.Core.csproj" />
+    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
+
+    <!--
+      本工程只放 GH 编辑器的窗口 / 会话 / 状态，不放 EasyBIM 命令：
+      EasyBIM 只注册 EasyBim.RhinoInside.Commands.dll 里的命令，命令入口见 Commands 工程的 GhEditorCommand.cs。
+      因此这里不引用 EBAPI / GuiDB / Fluent，也不需要 stub 程序集。
+    -->
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="WindowsFormsIntegration" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\RhinoApi.targets" />
+  <Import Project="..\..\build\GrasshopperSdk.targets" />
+
+</Project>

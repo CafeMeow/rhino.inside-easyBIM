@@ -1,0 +1,21 @@
+{
+  "name": "图层工程量统计",
+  "version": "1.0.0",
+  "description": "按图层查询构件，用 Element Quantity 计算面积（可选 m²），Mass Addition 汇总并输出，另带一条可选 CSV 导出支路。",
+  "author": "rhino.inside-easyBIM",
+  "inputs": [
+    {
+      "name": "Units",
+      "description": "面积/体积/长度输出单位：mm 或 m",
+      "default": "m"
+    },
+    {
+      "name": "ExportPath",
+      "description": "可选导出 CSV 的路径；清空或断开则不导出",
+      "default": ""
+    }
+  ],
+  "outputs": [
+    "TotalArea"
+  ]
+}

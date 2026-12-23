@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    EasyBIM API 反射导出工具（net48 控制台）。
+    故意不引用 EBAPI.dll / GuiDB.dll：目标程序集只在运行时用 Assembly.LoadFrom 或
+    ReflectionOnlyLoad 从用户机器上的 EasyBIM 安装目录加载，因此构建不需要私有 SDK。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.ReflectionDump</AssemblyName>
+    <RootNamespace>EasyBim.ReflectionDump</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <!-- 工具产物单独放 tools 目录，避免与插件目录混在一起。 -->
+    <OutputPath>$(RepoRoot)bin\$(Configuration)\tools\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>EasyBIM API reflection dump</AssemblyTitle>
+  </PropertyGroup>
+
+</Project>

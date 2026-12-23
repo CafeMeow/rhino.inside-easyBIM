@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EasyBim.RhinoInside.Grasshopper.EasyBim</AssemblyName>
+    <RootNamespace>EasyBim.RhinoInside.Grasshopper.EasyBim</RootNamespace>
+    <OutputType>Library</OutputType>
+    <!-- 直接产出 .gha：放入 Grasshopper Libraries 目录即可加载。 -->
+    <TargetExt>.gha</TargetExt>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\EasyBim.RhinoInside.Contracts\EasyBim.RhinoInside.Contracts.csproj" />
+    <ProjectReference Include="..\EasyBim.RhinoInside.Interop\EasyBim.RhinoInside.Interop.csproj" />
+    <!-- 复用 GhUiThread / GhThreadGuard；不复制 Grasshopper.dll。 -->
+    <ProjectReference Include="..\EasyBim.RhinoInside.Grasshopper\EasyBim.RhinoInside.Grasshopper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\RhinoApi.targets" />
+  <Import Project="..\..\build\GrasshopperSdk.targets" />
+
+</Project>

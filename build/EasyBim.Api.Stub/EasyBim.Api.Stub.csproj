@@ -9,7 +9,11 @@
     <AssemblyName>EBAPI</AssemblyName>
     <RootNamespace>EBAPI</RootNamespace>
     <OutputType>Library</OutputType>
-    <OutputPath>$(RepoRoot)bin\$(Configuration)\R$(RhinoVersion)\stub\</OutputPath>
+    <!--
+      编译占位程序集只供 ProjectReference 编译使用，输出到 obj 下，
+      保证 bin 产物目录不出现 EBAPI.dll（禁止部署）。
+    -->
+    <OutputPath>$(RepoRoot)obj\EasyBim.Api.Stub\</OutputPath>
     <DefineConstants>$(DefineConstants);EASYBIM_API_STUB</DefineConstants>
   </PropertyGroup>
 

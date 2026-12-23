@@ -1,0 +1,115 @@
+name: ci
+
+# 静态校验流水线：Windows 上做 restore + 四腿构建（Debug/Release × Rhino 8/7），
+# 跑无宿主 stub smoke，并校验产物清单。真实 EasyBIM / Rhino 运行时验证不在此处（需真机）。
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  SOLUTION: RhinoInsideEasyBim.sln
+
+jobs:
+  build:
+    name: ${{ matrix.configuration }} / R${{ matrix.rhino }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        rhino: ["8", "7"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore
+        run: dotnet restore $env:SOLUTION
+
+      - name: Build
+        run: >
+          dotnet build $env:SOLUTION
+          -c ${{ matrix.configuration }}
+          -p:Platform=x64
+          -p:RhinoVersion=${{ matrix.rhino }}
+          --no-restore
+          --nologo
+
+      - name: Verify artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cfg = "${{ matrix.configuration }}"
+          $rv = "${{ matrix.rhino }}"
+          $bin = Join-Path "bin" (Join-Path $cfg "R$rv")
+          $toolDir = Join-Path "bin" (Join-Path $cfg "tools")
+
+          # 必须存在的产物：EasyBIM 插件、GH 组件库、视口面板、反射导出工具。
+          $required = @(
+            (Join-Path $bin "EasyBim.RhinoInside.RhinoPlugin.rhp"),
+            (Join-Path $bin "EasyBim.RhinoInside.Addin.dll"),
+            (Join-Path $bin "EasyBim.RhinoInside.Commands.dll"),
+            (Join-Path $bin "EasyBim.RhinoInside.Grasshopper.EasyBim.gha"),
+            (Join-Path $bin "EasyBim.RhinoInside.Viewport.dll"),
+            (Join-Path $bin "EasyBim.RhinoInside.GhEditor.dll"),
+            (Join-Path $toolDir "EasyBim.ReflectionDump.exe")
+          )
+          $missing = @($required | Where-Object { -not (Test-Path $_) })
+          foreach ($file in $required) {
+            if (Test-Path $file) { Write-Host "  [就绪] $file" }
+          }
+          if ($missing.Count -gt 0) {
+            throw "缺少产物: $($missing -join ', ')"
+          }
+
+          # 宿主/私有 SDK 程序集禁止出现在产物里（运行期由 Rhino / EasyBIM 提供）。
+          $forbidden = @("RhinoCommon.dll", "Grasshopper.dll", "GH_IO.dll", "EBAPI.dll")
+          $leaked = @()
+          foreach ($name in $forbidden) {
+            $leaked += @(Get-ChildItem -Path "bin" -Recurse -File -Filter $name |
+              Select-Object -ExpandProperty FullName)
+          }
+          if ($leaked.Count -gt 0) {
+            throw "产物包含禁止复制的程序集: $($leaked -join ', ')"
+          }
+          Write-Host "产物校验通过：4 项必需产物齐全，未复制宿主程序集。"
+
+      - name: Stub smoke (no Rhino / no EasyBIM)
+        # 每腿产物相同，只在 Debug R8 跑一次，避免重复耗时。
+        if: matrix.configuration == 'Debug' && matrix.rhino == '8'
+        shell: pwsh
+        run: |
+          $exe = Join-Path "bin" (Join-Path "Debug" (Join-Path "R8" "EasyBim.RhinoInside.GhHarness.exe"))
+          if (-not (Test-Path $exe)) { throw "未找到 harness: $exe" }
+          & $exe --write-smoke
+          if ($LASTEXITCODE -ne 0) { throw "write-smoke 失败，退出码 $LASTEXITCODE" }
+          & $exe --context-smoke
+          if ($LASTEXITCODE -ne 0) { throw "context-smoke 失败，退出码 $LASTEXITCODE" }
+          & $exe --batch4-smoke "samples/gh/workflows"
+          if ($LASTEXITCODE -ne 0) { throw "batch4-smoke 失败，退出码 $LASTEXITCODE" }
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.configuration }}-R${{ matrix.rhino }}
+          path: |
+            bin/${{ matrix.configuration }}/R${{ matrix.rhino }}/
+            bin/${{ matrix.configuration }}/tools/
+          if-no-files-found: error
+          retention-days: 14

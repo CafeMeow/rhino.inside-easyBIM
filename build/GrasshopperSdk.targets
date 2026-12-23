@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    Grasshopper SDK 版本矩阵，与 RhinoApi.targets 的 $(RhinoVersion) 对齐。
+    Grasshopper / GH_IO 只作为编译引用：运行期必须由 Rhino 安装目录（<Rhino>\System）提供，
+    IncludeAssets=compile + PrivateAssets=all 保证不被复制到输出目录。
+    Directory.Build.targets 的 RemoveRhinoRuntimeAssemblies 会再兜底删除一次。
+  -->
+  <PropertyGroup Condition="'$(RhinoVersion)' == '7'">
+    <GrasshopperPackageVersion>7.0.20314.3001</GrasshopperPackageVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RhinoVersion)' != '7'">
+    <GrasshopperPackageVersion>8.0.23304.9001</GrasshopperPackageVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grasshopper" Version="$(GrasshopperPackageVersion)"
+                      IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>
